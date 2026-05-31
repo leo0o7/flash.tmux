@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import argparse
+import select
 import sys
+import termios
+import tty
 
 
 def normalize_visible_lines(captured_text):
@@ -46,6 +49,82 @@ def render_overlay(lines, query, labeled_matches):
     return "\n".join(
         [*("".join(line) for line in rendered_lines), f"flash: {query}"]
     )
+
+
+def render_input_state(lines, query, alphabet):
+    matches = search_visible_lines(lines, query)
+    labeled_matches = assign_labels(lines, query, matches, alphabet)
+    return render_overlay(lines, query, labeled_matches), labeled_matches
+
+
+def run_input_controller(lines, alphabet, terminal):
+    query = ""
+    selected_match = None
+
+    terminal.enter_raw_mode()
+    try:
+        rendered, labeled_matches = render_input_state(lines, query, alphabet)
+        terminal.write(rendered)
+
+        while selected_match is None:
+            key = terminal.read_key()
+
+            if key in ("", "\x1b", "\x03"):
+                break
+            if key.startswith("\x1b"):
+                continue
+            if key in ("\r", "\n"):
+                continue
+            if key in ("\x7f", "\b"):
+                query = query[:-1]
+            else:
+                for labeled_match in labeled_matches:
+                    if key == labeled_match["label"]:
+                        selected_match = labeled_match
+                        break
+                if selected_match is not None:
+                    break
+                if len(key) == 1 and key.isprintable():
+                    query += key
+                else:
+                    continue
+
+            rendered, labeled_matches = render_input_state(lines, query, alphabet)
+            terminal.write(rendered)
+    finally:
+        terminal.restore()
+
+    return selected_match
+
+
+class Terminal:
+    def __init__(self, input_stream, output_stream):
+        self.input_stream = input_stream
+        self.output_stream = output_stream
+        self.original_attributes = None
+
+    def enter_raw_mode(self):
+        self.original_attributes = termios.tcgetattr(self.input_stream.fileno())
+        tty.setraw(self.input_stream.fileno())
+
+    def restore(self):
+        if self.original_attributes is not None:
+            termios.tcsetattr(
+                self.input_stream.fileno(), termios.TCSADRAIN, self.original_attributes
+            )
+            self.original_attributes = None
+
+    def read_key(self):
+        key = self.input_stream.read(1)
+        if key == "\x1b":
+            ready, _, _ = select.select([self.input_stream], [], [], 0.01)
+            if ready:
+                key += self.input_stream.read(2)
+        return key
+
+    def write(self, text):
+        self.output_stream.write(text)
+        self.output_stream.flush()
 
 
 def parse_args(argv):
