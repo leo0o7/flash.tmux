@@ -3,6 +3,26 @@ import argparse
 import sys
 
 
+def normalize_visible_lines(captured_text):
+    return captured_text.splitlines()
+
+
+def search_visible_lines(lines, query):
+    if query == "":
+        return []
+
+    matches = []
+    case_sensitive = any(character.isupper() for character in query)
+    needle = query if case_sensitive else query.lower()
+    for row, line in enumerate(lines):
+        haystack = line if case_sensitive else line.lower()
+        column = haystack.find(needle)
+        while column != -1:
+            matches.append({"row": row, "column": column})
+            column = haystack.find(needle, column + 1)
+    return matches
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
     parser.add_argument("--pane", required=True)
