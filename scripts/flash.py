@@ -23,6 +23,19 @@ def search_visible_lines(lines, query):
     return matches
 
 
+def assign_labels(lines, query, matches, alphabet):
+    safe_labels = [
+        label for label in alphabet if not search_visible_lines(lines, query + label)
+    ]
+    labeled_matches = []
+    ordered_matches = sorted(matches, key=lambda item: (item["row"], item["column"]))
+    for match, label in zip(ordered_matches, safe_labels):
+        labeled_matches.append(
+            {"row": match["row"], "column": match["column"], "label": label}
+        )
+    return labeled_matches
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
     parser.add_argument("--pane", required=True)
