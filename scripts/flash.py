@@ -141,6 +141,45 @@ def capture_visible_viewport(pane, run_command=subprocess.run):
     return result.stdout
 
 
+def build_move_copy_mode_cursor_command(pane, match):
+    command = [
+        "tmux",
+        "send-keys",
+        "-t",
+        pane,
+        "-X",
+        "top-line",
+        ";",
+        "send-keys",
+        "-t",
+        pane,
+        "-X",
+        "start-of-line",
+    ]
+    if match["row"] > 0:
+        command.extend(
+            [";", "send-keys", "-t", pane, "-X", "-N", str(match["row"]), "cursor-down"]
+        )
+    if match["column"] > 0:
+        command.extend(
+            [
+                ";",
+                "send-keys",
+                "-t",
+                pane,
+                "-X",
+                "-N",
+                str(match["column"]),
+                "cursor-right",
+            ]
+        )
+    return command
+
+
+def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
+    run_command(build_move_copy_mode_cursor_command(pane, match), check=True)
+
+
 def build_popup_command(pane, script_path, labels, capture_file, geometry):
     popup_script = " ".join(
         [
@@ -201,6 +240,14 @@ def launch_popup(pane, script_path, labels, captured_text, run_command=subproces
         raise
 
 
+def run_popup(capture_file_path, pane, labels, terminal, run_command=subprocess.run):
+    with open(capture_file_path, encoding="utf-8") as capture_file:
+        lines = normalize_visible_lines(capture_file.read())
+    selected_match = run_input_controller(lines, labels, terminal)
+    if selected_match is not None:
+        move_copy_mode_cursor(pane, selected_match, run_command)
+
+
 class Terminal:
     def __init__(self, input_stream, output_stream):
         self.input_stream = input_stream
@@ -245,9 +292,13 @@ def main(argv=None, run_command=subprocess.run):
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
     if args.popup:
-        with open(args.capture_file, encoding="utf-8") as capture_file:
-            lines = normalize_visible_lines(capture_file.read())
-        run_input_controller(lines, args.labels, Terminal(sys.stdin, sys.stdout))
+        run_popup(
+            args.capture_file,
+            args.pane,
+            args.labels,
+            Terminal(sys.stdin, sys.stdout),
+            run_command,
+        )
         return 0
 
     if args.pane_in_mode != "1":

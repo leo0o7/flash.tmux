@@ -49,6 +49,13 @@ class InputControllerTests(unittest.TestCase):
 
                 self.assertTrue(terminal.restored)
 
+    def test_eof_cancels_without_selection(self):
+        terminal = FakeTerminal(["b", ""])
+
+        self.assertIsNone(run_input_controller(["beta"], "asdf", terminal))
+
+        self.assertTrue(terminal.restored)
+
     def test_arrow_escape_sequences_are_ignored_without_corrupting_query(self):
         terminal = FakeTerminal(["b", "\x1b[A", "e", "\x1b"])
 
