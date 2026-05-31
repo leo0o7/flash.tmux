@@ -55,6 +55,10 @@ def render_overlay(lines, query, labeled_matches):
     )
 
 
+def render_terminal_frame(text):
+    return "\x1b[H\x1b[2J" + text.replace("\n", "\r\n")
+
+
 def render_input_state(lines, query, alphabet):
     matches = search_visible_lines(lines, query)
     labeled_matches = assign_labels(lines, query, matches, alphabet)
@@ -105,6 +109,28 @@ def build_capture_visible_viewport_command(pane):
     return ["tmux", "capture-pane", "-p", "-t", pane]
 
 
+def build_pane_geometry_command(pane):
+    return [
+        "tmux",
+        "display-message",
+        "-p",
+        "-t",
+        pane,
+        "#{pane_left} #{pane_top} #{pane_width} #{pane_height}",
+    ]
+
+
+def get_pane_geometry(pane, run_command=subprocess.run):
+    result = run_command(
+        build_pane_geometry_command(pane),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    left, top, width, height = result.stdout.split()
+    return {"left": left, "top": top, "width": width, "height": height}
+
+
 def capture_visible_viewport(pane, run_command=subprocess.run):
     result = run_command(
         build_capture_visible_viewport_command(pane),
@@ -115,7 +141,7 @@ def capture_visible_viewport(pane, run_command=subprocess.run):
     return result.stdout
 
 
-def build_popup_command(pane, script_path, labels, capture_file):
+def build_popup_command(pane, script_path, labels, capture_file, geometry):
     popup_script = " ".join(
         [
             "python3",
@@ -141,13 +167,13 @@ def build_popup_command(pane, script_path, labels, capture_file):
         "-B",
         "-E",
         "-x",
-        "#{pane_left}",
+        geometry["left"],
         "-y",
-        "#{pane_top}",
+        geometry["top"],
         "-w",
-        "#{pane_width}",
+        geometry["width"],
         "-h",
-        "#{pane_height}",
+        geometry["height"],
         popup_script,
     ]
 
@@ -161,8 +187,9 @@ def launch_popup(pane, script_path, labels, captured_text, run_command=subproces
             capture_file = temporary_file.name
             temporary_file.write(captured_text)
 
+        geometry = get_pane_geometry(pane, run_command)
         run_command(
-            build_popup_command(pane, script_path, labels, capture_file),
+            build_popup_command(pane, script_path, labels, capture_file, geometry),
             check=True,
         )
     except Exception:
@@ -200,7 +227,7 @@ class Terminal:
         return key
 
     def write(self, text):
-        self.output_stream.write(text)
+        self.output_stream.write(render_terminal_frame(text))
         self.output_stream.flush()
 
 

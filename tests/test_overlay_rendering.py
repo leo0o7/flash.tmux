@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.flash import render_overlay
+from scripts.flash import render_overlay, render_terminal_frame
 
 
 class OverlayRenderingTests(unittest.TestCase):
@@ -42,6 +42,12 @@ class OverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(rendered, "alpha\nbeta\nflash: zz")
         self.assertNotIn("\x1b", rendered)
+
+    def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
+        self.assertEqual(
+            render_terminal_frame("alpha\nbeta\nflash: be"),
+            "\x1b[H\x1b[2Jalpha\r\nbeta\r\nflash: be",
+        )
 
 
 if __name__ == "__main__":
