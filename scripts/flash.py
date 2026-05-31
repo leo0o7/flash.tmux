@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import select
+import shlex
+import subprocess
 import sys
+import tempfile
 import termios
 import tty
 
@@ -97,6 +101,79 @@ def run_input_controller(lines, alphabet, terminal):
     return selected_match
 
 
+def build_capture_visible_viewport_command(pane):
+    return ["tmux", "capture-pane", "-p", "-t", pane]
+
+
+def capture_visible_viewport(pane, run_command=subprocess.run):
+    result = run_command(
+        build_capture_visible_viewport_command(pane),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout
+
+
+def build_popup_command(pane, script_path, labels, capture_file):
+    popup_script = " ".join(
+        [
+            "python3",
+            shlex.quote(script_path),
+            "--popup",
+            "--pane",
+            shlex.quote(pane),
+            "--labels",
+            shlex.quote(labels),
+            "--capture-file",
+            shlex.quote(capture_file),
+            ";",
+            "rm",
+            "-f",
+            shlex.quote(capture_file),
+        ]
+    )
+    return [
+        "tmux",
+        "display-popup",
+        "-t",
+        pane,
+        "-B",
+        "-E",
+        "-x",
+        "#{pane_left}",
+        "-y",
+        "#{pane_top}",
+        "-w",
+        "#{pane_width}",
+        "-h",
+        "#{pane_height}",
+        popup_script,
+    ]
+
+
+def launch_popup(pane, script_path, labels, captured_text, run_command=subprocess.run):
+    capture_file = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", prefix="flash-tmux-", delete=False
+        ) as temporary_file:
+            capture_file = temporary_file.name
+            temporary_file.write(captured_text)
+
+        run_command(
+            build_popup_command(pane, script_path, labels, capture_file),
+            check=True,
+        )
+    except Exception:
+        if capture_file is not None:
+            try:
+                os.unlink(capture_file)
+            except FileNotFoundError:
+                pass
+        raise
+
+
 class Terminal:
     def __init__(self, input_stream, output_stream):
         self.input_stream = input_stream
@@ -129,19 +206,35 @@ class Terminal:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
+    parser.add_argument("--popup", action="store_true")
     parser.add_argument("--pane", required=True)
     parser.add_argument("--labels", required=True)
-    parser.add_argument("--pane-in-mode", required=True)
+    parser.add_argument("--pane-in-mode")
+    parser.add_argument("--capture-file")
     return parser.parse_args(argv)
 
 
-def main(argv=None):
+def main(argv=None, run_command=subprocess.run):
     args = parse_args(sys.argv[1:] if argv is None else argv)
+
+    if args.popup:
+        with open(args.capture_file, encoding="utf-8") as capture_file:
+            lines = normalize_visible_lines(capture_file.read())
+        run_input_controller(lines, args.labels, Terminal(sys.stdin, sys.stdout))
+        return 0
 
     if args.pane_in_mode != "1":
         print("flash.tmux: not in copy-mode; no-op", file=sys.stderr)
         return 0
 
+    captured_text = capture_visible_viewport(args.pane, run_command)
+    launch_popup(
+        args.pane,
+        os.path.abspath(__file__),
+        args.labels,
+        captured_text,
+        run_command,
+    )
     return 0
 
 

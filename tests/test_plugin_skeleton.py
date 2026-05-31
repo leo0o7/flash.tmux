@@ -1,7 +1,10 @@
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
+
+from scripts.flash import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,10 +46,16 @@ class PluginSkeletonTests(unittest.TestCase):
         self.assertIn("not in copy-mode", result.stderr)
 
     def test_python_entrypoint_accepts_copy_mode_invocation_without_mutation(self):
-        result = subprocess.run(
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[:2] == ["tmux", "capture-pane"]:
+                return SimpleNamespace(stdout="visible pane\n")
+            return SimpleNamespace(stdout="")
+
+        returncode = main(
             [
-                sys.executable,
-                str(ROOT / "scripts" / "flash.py"),
                 "--pane",
                 "%1",
                 "--labels",
@@ -54,14 +63,12 @@ class PluginSkeletonTests(unittest.TestCase):
                 "--pane-in-mode",
                 "1",
             ],
-            check=False,
-            capture_output=True,
-            text=True,
+            run_command=fake_run,
         )
 
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, "")
-        self.assertEqual(result.stderr, "")
+        self.assertEqual(returncode, 0)
+        self.assertEqual(calls[0][0], ["tmux", "capture-pane", "-p", "-t", "%1"])
+        self.assertEqual(calls[1][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
 
 
 if __name__ == "__main__":
