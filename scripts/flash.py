@@ -36,6 +36,18 @@ def assign_labels(lines, query, matches, alphabet):
     return labeled_matches
 
 
+def render_overlay(lines, query, labeled_matches):
+    rendered_lines = [list(line) for line in lines]
+    for labeled_match in labeled_matches:
+        row = labeled_match["row"]
+        column = labeled_match["column"]
+        if row < len(rendered_lines) and column < len(rendered_lines[row]):
+            rendered_lines[row][column] = labeled_match["label"]
+    return "\n".join(
+        [*("".join(line) for line in rendered_lines), f"flash: {query}"]
+    )
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
     parser.add_argument("--pane", required=True)
