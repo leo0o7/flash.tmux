@@ -124,41 +124,76 @@ def label_extends_match(lines, query, match, label):
     return next_character.lower() == label.lower()
 
 
-def render_overlay(lines, query, labeled_matches):
+def render_overlay(lines, query, labeled_matches, all_matches=None):
+    if all_matches is None:
+        all_matches = labeled_matches
+
     rendered_lines = []
     for row, line in enumerate(lines):
         is_ansi_line = isinstance(line, AnsiLine)
         raw = line.render() if is_ansi_line else line
-        has_ansi = "\x1b" in raw
+        has_ansi = is_ansi_line and "\x1b" in raw
+        visible_text = line.visible_text if is_ansi_line else line
 
-        row_matches = sorted(
-            [m for m in labeled_matches if m["row"] == row],
-            key=lambda m: m["column"],
-            reverse=True,
-        )
+        match_starts = set()
+        match_ends = set()
+        for m in all_matches:
+            if m["row"] == row:
+                match_starts.add(m["column"])
+                match_ends.add(m["column"] + len(query))
 
-        if has_ansi and is_ansi_line:
-            for match in row_matches:
-                col = match["column"]
-                raw_idx = line.visible_to_raw(col)
-                label = match["label"]
-                raw = (
-                    raw[:raw_idx]
-                    + "\x1b[7m"
-                    + label
-                    + "\x1b[27m"
-                    + raw[raw_idx + 1 :]
-                )
+        labeled_positions = {}
+        for m in labeled_matches:
+            if m["row"] == row:
+                labeled_positions[m["column"]] = m["label"]
+
+        if not query:
+            rendered_lines.append(raw)
+            continue
+
+        parts = ["\x1b[2m"]
+
+        if has_ansi:
+            ri = 0
+            vi = 0
+            while ri < len(raw):
+                c = raw[ri]
+                if c == "\x1b":
+                    j = ri + 1
+                    if j < len(raw) and raw[j] == "[":
+                        j += 1
+                        while j < len(raw) and raw[j] in "0123456789;:<=>?!":
+                            j += 1
+                        if j < len(raw):
+                            j += 1
+                    parts.append(raw[ri:j])
+                    ri = j
+                else:
+                    if vi in match_starts:
+                        parts.append("\x1b[1;33m")
+                    if vi in labeled_positions:
+                        label = labeled_positions[vi]
+                        parts.append("\x1b[7m" + label + "\x1b[27m")
+                    else:
+                        parts.append(c)
+                    if vi + 1 in match_ends:
+                        parts.append("\x1b[0m\x1b[2m")
+                    ri += 1
+                    vi += 1
         else:
-            visible = _visible_text(line)
-            chars = list(visible)
-            for match in row_matches:
-                col = match["column"]
-                if col < len(chars):
-                    chars[col] = match["label"]
-            raw = "".join(chars)
+            for vi in range(len(visible_text)):
+                if vi in match_starts:
+                    parts.append("\x1b[1;33m")
+                if vi in labeled_positions:
+                    parts.append(labeled_positions[vi])
+                else:
+                    parts.append(visible_text[vi])
+                if vi + 1 in match_ends:
+                    parts.append("\x1b[0m\x1b[2m")
 
-        rendered_lines.append(raw)
+        parts.append("\x1b[0m")
+        rendered_lines.append("".join(parts))
+
     return "\n".join(rendered_lines)
 
 
@@ -169,7 +204,7 @@ def render_terminal_frame(text):
 def render_input_state(lines, query, alphabet):
     matches = search_visible_lines(lines, query)
     labeled_matches = assign_labels(lines, query, matches, alphabet)
-    return render_overlay(lines, query, labeled_matches), labeled_matches
+    return render_overlay(lines, query, labeled_matches, matches), labeled_matches
 
 
 def run_input_controller(lines, alphabet, terminal):
