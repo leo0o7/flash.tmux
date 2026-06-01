@@ -10,8 +10,64 @@ import termios
 import tty
 
 
+class AnsiLine:
+    def __init__(self, raw):
+        self.raw = raw
+        self._visible_text = None
+        self._mapping = None
+
+    @property
+    def visible_text(self):
+        if self._visible_text is None:
+            self._compute()
+        return self._visible_text
+
+    def visible_to_raw(self, visible_col):
+        if self._mapping is None:
+            self._compute()
+        if not self._mapping:
+            return len(self.raw)
+        if visible_col < 0:
+            return self._mapping[0]
+        if visible_col >= len(self._mapping):
+            return len(self.raw)
+        return self._mapping[visible_col]
+
+    def render(self):
+        return self.raw
+
+    def _compute(self):
+        visible = []
+        mapping = []
+        i = 0
+        length = len(self.raw)
+        while i < length:
+            c = self.raw[i]
+            if c == "\x1b":
+                j = i + 1
+                if j < length and self.raw[j] == "[":
+                    j += 1
+                    while j < length and self.raw[j] in "0123456789;:<=>?!":
+                        j += 1
+                    if j < length:
+                        j += 1
+                i = j
+            else:
+                visible.append(c)
+                mapping.append(i)
+                i += 1
+        self._visible_text = "".join(visible)
+        self._mapping = mapping
+
+
+def _visible_text(line):
+    if isinstance(line, AnsiLine):
+        return line.visible_text
+    return line
+
+
 def normalize_visible_lines(captured_text):
-    return captured_text.splitlines()
+    return [AnsiLine(line) for line in captured_text.splitlines()]
 
 
 def search_visible_lines(lines, query):
@@ -22,7 +78,9 @@ def search_visible_lines(lines, query):
     case_sensitive = any(character.isupper() for character in query)
     needle = query if case_sensitive else query.lower()
     for row, line in enumerate(lines):
-        haystack = line if case_sensitive else line.lower()
+        haystack = _visible_text(line)
+        if not case_sensitive:
+            haystack = haystack.lower()
         column = haystack.find(needle)
         while column != -1:
             matches.append({"row": row, "column": column})
@@ -56,17 +114,18 @@ def label_extends_any_match(lines, query, matches, label):
 def label_extends_match(lines, query, match, label):
     row = match["row"]
     column = match["column"] + len(query)
-    if row >= len(lines) or column >= len(lines[row]):
+    text = _visible_text(lines[row])
+    if row >= len(lines) or column >= len(text):
         return False
 
-    next_character = lines[row][column]
+    next_character = text[column]
     if any(character.isupper() for character in query):
         return next_character == label
     return next_character.lower() == label.lower()
 
 
 def render_overlay(lines, query, labeled_matches):
-    rendered_lines = [list(line) for line in lines]
+    rendered_lines = [list(_visible_text(line)) for line in lines]
     for labeled_match in labeled_matches:
         row = labeled_match["row"]
         column = labeled_match["column"]
@@ -125,8 +184,10 @@ def run_input_controller(lines, alphabet, terminal):
     return selected_match
 
 
-def build_capture_visible_viewport_command(pane, viewport=None):
+def build_capture_visible_viewport_command(pane, viewport=None, styled=True):
     command = ["tmux", "capture-pane", "-p"]
+    if styled:
+        command.append("-e")
     if viewport is not None and viewport["scroll_position"] > 0:
         start = -viewport["scroll_position"]
         end = start + viewport["height"] - 1

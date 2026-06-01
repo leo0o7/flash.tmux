@@ -38,7 +38,7 @@ class TmuxPopupTests(unittest.TestCase):
     def test_capture_visible_viewport_command_does_not_join_wrapped_lines(self):
         command = build_capture_visible_viewport_command("%1")
 
-        self.assertEqual(command, ["tmux", "capture-pane", "-p", "-t", "%1"])
+        self.assertEqual(command, ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
         self.assertNotIn("-J", command)
 
     def test_capture_visible_viewport_command_uses_copy_mode_scroll_range(self):
@@ -48,7 +48,7 @@ class TmuxPopupTests(unittest.TestCase):
 
         self.assertEqual(
             command,
-            ["tmux", "capture-pane", "-p", "-S", "-10", "-E", "-1", "-t", "%1"],
+            ["tmux", "capture-pane", "-p", "-e", "-S", "-10", "-E", "-1", "-t", "%1"],
         )
         self.assertNotIn("-J", command)
 
@@ -57,7 +57,7 @@ class TmuxPopupTests(unittest.TestCase):
             "%1", {"height": 10, "scroll_position": 0}
         )
 
-        self.assertEqual(command, ["tmux", "capture-pane", "-p", "-t", "%1"])
+        self.assertEqual(command, ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
 
     def test_copy_mode_viewport_command_reads_height_and_scroll_position(self):
         command = build_copy_mode_viewport_command("%1")

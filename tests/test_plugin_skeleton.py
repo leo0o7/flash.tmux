@@ -72,7 +72,7 @@ class PluginSkeletonTests(unittest.TestCase):
 
         self.assertEqual(returncode, 0)
         self.assertEqual(calls[0][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
-        self.assertEqual(calls[1][0], ["tmux", "capture-pane", "-p", "-t", "%1"])
+        self.assertEqual(calls[1][0], ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
         self.assertEqual(calls[2][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
         self.assertEqual(calls[3][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
 

@@ -5,8 +5,9 @@ from scripts.flash import normalize_visible_lines, search_visible_lines
 
 class ViewportSearchTests(unittest.TestCase):
     def test_normalizes_capture_to_visible_lines_without_stripping_spaces(self):
+        lines = normalize_visible_lines("  alpha  \n beta \n")
         self.assertEqual(
-            normalize_visible_lines("  alpha  \n beta \n"),
+            [line.visible_text for line in lines],
             ["  alpha  ", " beta "],
         )
 
