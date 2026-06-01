@@ -125,13 +125,41 @@ def label_extends_match(lines, query, match, label):
 
 
 def render_overlay(lines, query, labeled_matches):
-    rendered_lines = [list(_visible_text(line)) for line in lines]
-    for labeled_match in labeled_matches:
-        row = labeled_match["row"]
-        column = labeled_match["column"]
-        if row < len(rendered_lines) and column < len(rendered_lines[row]):
-            rendered_lines[row][column] = labeled_match["label"]
-    return "\n".join("".join(line) for line in rendered_lines)
+    rendered_lines = []
+    for row, line in enumerate(lines):
+        is_ansi_line = isinstance(line, AnsiLine)
+        raw = line.render() if is_ansi_line else line
+        has_ansi = "\x1b" in raw
+
+        row_matches = sorted(
+            [m for m in labeled_matches if m["row"] == row],
+            key=lambda m: m["column"],
+            reverse=True,
+        )
+
+        if has_ansi and is_ansi_line:
+            for match in row_matches:
+                col = match["column"]
+                raw_idx = line.visible_to_raw(col)
+                label = match["label"]
+                raw = (
+                    raw[:raw_idx]
+                    + "\x1b[7m"
+                    + label
+                    + "\x1b[27m"
+                    + raw[raw_idx + 1 :]
+                )
+        else:
+            visible = _visible_text(line)
+            chars = list(visible)
+            for match in row_matches:
+                col = match["column"]
+                if col < len(chars):
+                    chars[col] = match["label"]
+            raw = "".join(chars)
+
+        rendered_lines.append(raw)
+    return "\n".join(rendered_lines)
 
 
 def render_terminal_frame(text):
