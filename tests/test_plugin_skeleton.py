@@ -53,6 +53,8 @@ class PluginSkeletonTests(unittest.TestCase):
             if command[:2] == ["tmux", "capture-pane"]:
                 return SimpleNamespace(stdout="visible pane\n")
             if command[:2] == ["tmux", "display-message"]:
+                if command[-1] == "#{pane_height} #{scroll_position}":
+                    return SimpleNamespace(stdout="24 0\n")
                 return SimpleNamespace(stdout="0 1 80 24\n")
             return SimpleNamespace(stdout="")
 
@@ -69,9 +71,10 @@ class PluginSkeletonTests(unittest.TestCase):
         )
 
         self.assertEqual(returncode, 0)
-        self.assertEqual(calls[0][0], ["tmux", "capture-pane", "-p", "-t", "%1"])
-        self.assertEqual(calls[1][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
-        self.assertEqual(calls[2][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
+        self.assertEqual(calls[0][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
+        self.assertEqual(calls[1][0], ["tmux", "capture-pane", "-p", "-t", "%1"])
+        self.assertEqual(calls[2][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
+        self.assertEqual(calls[3][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
 
 
 if __name__ == "__main__":

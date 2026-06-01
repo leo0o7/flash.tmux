@@ -4,10 +4,10 @@ from scripts.flash import render_overlay, render_terminal_frame
 
 
 class OverlayRenderingTests(unittest.TestCase):
-    def test_renders_visible_viewport_and_query_prompt(self):
+    def test_renders_visible_viewport_without_extra_prompt_row(self):
         self.assertEqual(
             render_overlay(["alpha", "beta"], "be", []),
-            "alpha\nbeta\nflash: be",
+            "alpha\nbeta",
         )
 
     def test_overlays_labels_on_first_character_of_labeled_matches(self):
@@ -21,7 +21,7 @@ class OverlayRenderingTests(unittest.TestCase):
                     {"row": 1, "column": 0, "label": "c"},
                 ],
             ),
-            "aarget barget\ncarget\nflash: target",
+            "aarget barget\ncarget",
         )
 
     def test_preserves_line_grid_when_overlaying_labels(self):
@@ -40,13 +40,13 @@ class OverlayRenderingTests(unittest.TestCase):
     def test_no_match_and_no_label_states_render_without_control_sequences(self):
         rendered = render_overlay(["alpha", "beta"], "zz", [])
 
-        self.assertEqual(rendered, "alpha\nbeta\nflash: zz")
+        self.assertEqual(rendered, "alpha\nbeta")
         self.assertNotIn("\x1b", rendered)
 
     def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
         self.assertEqual(
-            render_terminal_frame("alpha\nbeta\nflash: be"),
-            "\x1b[H\x1b[2Jalpha\r\nbeta\r\nflash: be",
+            render_terminal_frame("alpha\nbeta"),
+            "\x1b[H\x1b[2Jalpha\r\nbeta",
         )
 
 

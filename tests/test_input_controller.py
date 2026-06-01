@@ -30,7 +30,7 @@ class InputControllerTests(unittest.TestCase):
         result = run_input_controller(["alpha", "beta"], "sdf", terminal)
 
         self.assertIsNone(result)
-        self.assertEqual(terminal.outputs[-1], "alpha\nseta\nflash: be")
+        self.assertEqual(terminal.outputs[-1], "alpha\nseta")
         self.assertTrue(terminal.restored)
 
     def test_backspace_edits_query_and_rerenders(self):
@@ -38,7 +38,7 @@ class InputControllerTests(unittest.TestCase):
 
         run_input_controller(["beta"], "sdf", terminal)
 
-        self.assertEqual(terminal.outputs[-1], "seta\nflash: be")
+        self.assertEqual(terminal.outputs[-1], "seta")
 
     def test_escape_and_ctrl_c_cancel_without_selection(self):
         for cancel_key in ["\x1b", "\x03"]:
@@ -61,7 +61,7 @@ class InputControllerTests(unittest.TestCase):
 
         run_input_controller(["beta"], "sdf", terminal)
 
-        self.assertEqual(terminal.outputs[-1], "seta\nflash: be")
+        self.assertEqual(terminal.outputs[-1], "seta")
 
     def test_visible_label_selects_match_and_restores_terminal(self):
         terminal = FakeTerminal(["b", "e", "s"])
@@ -77,7 +77,7 @@ class InputControllerTests(unittest.TestCase):
         result = run_input_controller(["beta"], "sdf", terminal)
 
         self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
-        self.assertEqual(terminal.outputs[-1], "seta\nflash: be")
+        self.assertEqual(terminal.outputs[-1], "seta")
 
 
 if __name__ == "__main__":

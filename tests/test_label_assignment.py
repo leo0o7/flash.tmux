@@ -24,7 +24,9 @@ class LabelAssignmentTests(unittest.TestCase):
         self.assertEqual(
             assign_labels(lines, "se", matches, "atx"),
             [
-                {"row": 0, "column": 0, "label": "x"},
+                {"row": 0, "column": 0, "label": "t"},
+                {"row": 1, "column": 0, "label": "a"},
+                {"row": 2, "column": 0, "label": "x"},
             ],
         )
 
@@ -36,6 +38,19 @@ class LabelAssignmentTests(unittest.TestCase):
             assign_labels(lines, "Se", matches, "az"),
             [
                 {"row": 0, "column": 0, "label": "z"},
+            ],
+        )
+
+    def test_word_continuation_labels_do_not_exhaust_globally(self):
+        lines = ["word words wordy"]
+        matches = search_visible_lines(lines, "word")
+
+        self.assertEqual(
+            assign_labels(lines, "word", matches, "syx"),
+            [
+                {"row": 0, "column": 0, "label": "s"},
+                {"row": 0, "column": 5, "label": "y"},
+                {"row": 0, "column": 11, "label": "x"},
             ],
         )
 
@@ -51,11 +66,17 @@ class LabelAssignmentTests(unittest.TestCase):
             ],
         )
 
-    def test_no_safe_labels_returns_no_labels_so_query_can_be_refined(self):
+    def test_labels_are_skipped_only_for_matches_they_extend(self):
         lines = ["tea", "ted"]
         matches = search_visible_lines(lines, "te")
 
-        self.assertEqual(assign_labels(lines, "te", matches, "ad"), [])
+        self.assertEqual(
+            assign_labels(lines, "te", matches, "ad"),
+            [
+                {"row": 0, "column": 0, "label": "d"},
+                {"row": 1, "column": 0, "label": "a"},
+            ],
+        )
 
 
 if __name__ == "__main__":

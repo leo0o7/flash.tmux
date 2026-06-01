@@ -31,16 +31,37 @@ def search_visible_lines(lines, query):
 
 
 def assign_labels(lines, query, matches, alphabet):
-    safe_labels = [
-        label for label in alphabet if not search_visible_lines(lines, query + label)
-    ]
     labeled_matches = []
     ordered_matches = sorted(matches, key=lambda item: (item["row"], item["column"]))
-    for match, label in zip(ordered_matches, safe_labels):
+    available_labels = list(alphabet)
+    for match in ordered_matches:
+        label = next(
+            (
+                label
+                for label in available_labels
+                if not label_extends_match(lines, query, match, label)
+            ),
+            None,
+        )
+        if label is None:
+            break
+        available_labels.remove(label)
         labeled_matches.append(
             {"row": match["row"], "column": match["column"], "label": label}
         )
     return labeled_matches
+
+
+def label_extends_match(lines, query, match, label):
+    row = match["row"]
+    column = match["column"] + len(query)
+    if row >= len(lines) or column >= len(lines[row]):
+        return False
+
+    next_character = lines[row][column]
+    if any(character.isupper() for character in query):
+        return next_character == label
+    return next_character.lower() == label.lower()
 
 
 def render_overlay(lines, query, labeled_matches):
@@ -50,9 +71,7 @@ def render_overlay(lines, query, labeled_matches):
         column = labeled_match["column"]
         if row < len(rendered_lines) and column < len(rendered_lines[row]):
             rendered_lines[row][column] = labeled_match["label"]
-    return "\n".join(
-        [*("".join(line) for line in rendered_lines), f"flash: {query}"]
-    )
+    return "\n".join("".join(line) for line in rendered_lines)
 
 
 def render_terminal_frame(text):
@@ -105,8 +124,36 @@ def run_input_controller(lines, alphabet, terminal):
     return selected_match
 
 
-def build_capture_visible_viewport_command(pane):
-    return ["tmux", "capture-pane", "-p", "-t", pane]
+def build_capture_visible_viewport_command(pane, viewport=None):
+    command = ["tmux", "capture-pane", "-p"]
+    if viewport is not None and viewport["scroll_position"] > 0:
+        start = -viewport["scroll_position"]
+        end = start + viewport["height"] - 1
+        command.extend(["-S", str(start), "-E", str(end)])
+    command.extend(["-t", pane])
+    return command
+
+
+def build_copy_mode_viewport_command(pane):
+    return [
+        "tmux",
+        "display-message",
+        "-p",
+        "-t",
+        pane,
+        "#{pane_height} #{scroll_position}",
+    ]
+
+
+def get_copy_mode_viewport(pane, run_command=subprocess.run):
+    result = run_command(
+        build_copy_mode_viewport_command(pane),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    height, scroll_position = result.stdout.split()
+    return {"height": int(height), "scroll_position": int(scroll_position or 0)}
 
 
 def build_pane_geometry_command(pane):
@@ -132,8 +179,9 @@ def get_pane_geometry(pane, run_command=subprocess.run):
 
 
 def capture_visible_viewport(pane, run_command=subprocess.run):
+    viewport = get_copy_mode_viewport(pane, run_command)
     result = run_command(
-        build_capture_visible_viewport_command(pane),
+        build_capture_visible_viewport_command(pane, viewport),
         check=True,
         capture_output=True,
         text=True,
@@ -141,43 +189,74 @@ def capture_visible_viewport(pane, run_command=subprocess.run):
     return result.stdout
 
 
-def build_move_copy_mode_cursor_command(pane, match):
-    command = [
+def build_copy_cursor_position_command(pane):
+    return [
+        "tmux",
+        "display-message",
+        "-p",
+        "-t",
+        pane,
+        "#{copy_cursor_y} #{copy_cursor_x}",
+    ]
+
+
+def get_copy_cursor_position(pane, run_command=subprocess.run):
+    result = run_command(
+        build_copy_cursor_position_command(pane),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    row, column = result.stdout.split()
+    return {"row": int(row), "column": int(column)}
+
+
+def build_move_copy_mode_cursor_axis_command(pane, delta, backward_command, forward_command):
+    if delta == 0:
+        return ["tmux"]
+    return [
         "tmux",
         "send-keys",
         "-t",
         pane,
         "-X",
-        "top-line",
-        ";",
-        "send-keys",
-        "-t",
-        pane,
-        "-X",
-        "start-of-line",
+        "-N",
+        str(abs(delta)),
+        forward_command if delta > 0 else backward_command,
     ]
-    if match["row"] > 0:
-        command.extend(
-            [";", "send-keys", "-t", pane, "-X", "-N", str(match["row"]), "cursor-down"]
-        )
-    if match["column"] > 0:
-        command.extend(
-            [
-                ";",
-                "send-keys",
-                "-t",
-                pane,
-                "-X",
-                "-N",
-                str(match["column"]),
-                "cursor-right",
-            ]
-        )
-    return command
+
+
+def build_move_copy_mode_cursor_row_command(pane, match, current_position):
+    return build_move_copy_mode_cursor_axis_command(
+        pane, match["row"] - current_position["row"], "cursor-up", "cursor-down"
+    )
+
+
+def build_move_copy_mode_cursor_column_command(pane, match, current_position):
+    return build_move_copy_mode_cursor_axis_command(
+        pane,
+        match["column"] - current_position["column"],
+        "cursor-left",
+        "cursor-right",
+    )
+
+
+def run_tmux_command_if_needed(command, run_command=subprocess.run):
+    if len(command) > 1:
+        run_command(command, check=True)
 
 
 def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
-    run_command(build_move_copy_mode_cursor_command(pane, match), check=True)
+    current_position = get_copy_cursor_position(pane, run_command)
+    run_tmux_command_if_needed(
+        build_move_copy_mode_cursor_row_command(pane, match, current_position),
+        run_command,
+    )
+    current_position = get_copy_cursor_position(pane, run_command)
+    run_tmux_command_if_needed(
+        build_move_copy_mode_cursor_column_command(pane, match, current_position),
+        run_command,
+    )
 
 
 def build_popup_command(pane, script_path, labels, capture_file, geometry):

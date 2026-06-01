@@ -1,10 +1,14 @@
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 from scripts.flash import (
     build_capture_visible_viewport_command,
-    build_move_copy_mode_cursor_command,
+    build_copy_cursor_position_command,
+    build_copy_mode_viewport_command,
+    build_move_copy_mode_cursor_column_command,
+    build_move_copy_mode_cursor_row_command,
     build_pane_geometry_command,
     build_popup_command,
     run_popup,
@@ -36,6 +40,39 @@ class TmuxPopupTests(unittest.TestCase):
 
         self.assertEqual(command, ["tmux", "capture-pane", "-p", "-t", "%1"])
         self.assertNotIn("-J", command)
+
+    def test_capture_visible_viewport_command_uses_copy_mode_scroll_range(self):
+        command = build_capture_visible_viewport_command(
+            "%1", {"height": 10, "scroll_position": 10}
+        )
+
+        self.assertEqual(
+            command,
+            ["tmux", "capture-pane", "-p", "-S", "-10", "-E", "-1", "-t", "%1"],
+        )
+        self.assertNotIn("-J", command)
+
+    def test_capture_visible_viewport_command_omits_scroll_range_at_bottom(self):
+        command = build_capture_visible_viewport_command(
+            "%1", {"height": 10, "scroll_position": 0}
+        )
+
+        self.assertEqual(command, ["tmux", "capture-pane", "-p", "-t", "%1"])
+
+    def test_copy_mode_viewport_command_reads_height_and_scroll_position(self):
+        command = build_copy_mode_viewport_command("%1")
+
+        self.assertEqual(
+            command,
+            [
+                "tmux",
+                "display-message",
+                "-p",
+                "-t",
+                "%1",
+                "#{pane_height} #{scroll_position}",
+            ],
+        )
 
     def test_popup_command_runs_borderless_over_target_pane(self):
         command = build_popup_command(
@@ -70,72 +107,71 @@ class TmuxPopupTests(unittest.TestCase):
             ],
         )
 
-    def test_move_cursor_command_moves_from_visible_top_left_without_copying(self):
-        command = build_move_copy_mode_cursor_command("%1", {"row": 2, "column": 3})
+    def test_copy_cursor_position_command_reads_live_copy_mode_cursor(self):
+        command = build_copy_cursor_position_command("%1")
 
         self.assertEqual(
             command,
             [
                 "tmux",
-                "send-keys",
+                "display-message",
+                "-p",
                 "-t",
                 "%1",
-                "-X",
-                "top-line",
-                ";",
-                "send-keys",
-                "-t",
-                "%1",
-                "-X",
-                "start-of-line",
-                ";",
-                "send-keys",
-                "-t",
-                "%1",
-                "-X",
-                "-N",
-                "2",
-                "cursor-down",
-                ";",
-                "send-keys",
-                "-t",
-                "%1",
-                "-X",
-                "-N",
-                "3",
-                "cursor-right",
+                "#{copy_cursor_y} #{copy_cursor_x}",
             ],
+        )
+
+    def test_move_cursor_row_command_moves_relative_without_copying(self):
+        command = build_move_copy_mode_cursor_row_command(
+            "%1", {"row": 2, "column": 3}, {"row": 4, "column": 1}
+        )
+
+        self.assertEqual(
+            command,
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "2", "cursor-up"],
         )
         self.assertNotIn("copy-selection", command)
         self.assertNotIn("begin-selection", command)
+        self.assertNotIn("top-line", command)
+        self.assertNotIn("start-of-line", command)
 
-    def test_move_cursor_command_omits_zero_row_and_column_motion(self):
-        command = build_move_copy_mode_cursor_command("%1", {"row": 0, "column": 0})
+    def test_move_cursor_column_command_moves_relative_without_copying(self):
+        command = build_move_copy_mode_cursor_column_command(
+            "%1", {"row": 2, "column": 3}, {"row": 2, "column": 1}
+        )
 
         self.assertEqual(
             command,
-            [
-                "tmux",
-                "send-keys",
-                "-t",
-                "%1",
-                "-X",
-                "top-line",
-                ";",
-                "send-keys",
-                "-t",
-                "%1",
-                "-X",
-                "start-of-line",
-            ],
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "2", "cursor-right"],
         )
-        self.assertNotIn("cursor-down", command)
-        self.assertNotIn("cursor-right", command)
+
+    def test_move_cursor_axis_commands_omit_zero_motion(self):
+        self.assertEqual(
+            build_move_copy_mode_cursor_row_command(
+                "%1", {"row": 0, "column": 0}, {"row": 0, "column": 0}
+            ),
+            ["tmux"],
+        )
+        self.assertEqual(
+            build_move_copy_mode_cursor_column_command(
+                "%1", {"row": 0, "column": 0}, {"row": 0, "column": 0}
+            ),
+            ["tmux"],
+        )
 
     def test_popup_selection_moves_real_copy_mode_cursor(self):
         calls = []
         capture_file = self.write_capture_file("alpha\nbeta")
         terminal = FakeTerminal(["b", "e", "s"])
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command == build_copy_cursor_position_command("%1"):
+                if len(calls) == 1:
+                    return SimpleNamespace(stdout="0 2\n")
+                return SimpleNamespace(stdout="1 2\n")
+            return SimpleNamespace(stdout="")
 
         try:
             run_popup(
@@ -143,7 +179,7 @@ class TmuxPopupTests(unittest.TestCase):
                 "%1",
                 "sdf",
                 terminal,
-                lambda command, **kwargs: calls.append((command, kwargs)),
+                fake_run,
             )
         finally:
             os.unlink(capture_file)
@@ -152,8 +188,26 @@ class TmuxPopupTests(unittest.TestCase):
             calls,
             [
                 (
-                    build_move_copy_mode_cursor_command(
-                        "%1", {"row": 1, "column": 0, "label": "s"}
+                    build_copy_cursor_position_command("%1"),
+                    {"check": True, "capture_output": True, "text": True},
+                ),
+                (
+                    build_move_copy_mode_cursor_row_command(
+                        "%1",
+                        {"row": 1, "column": 0, "label": "s"},
+                        {"row": 0, "column": 2},
+                    ),
+                    {"check": True},
+                ),
+                (
+                    build_copy_cursor_position_command("%1"),
+                    {"check": True, "capture_output": True, "text": True},
+                ),
+                (
+                    build_move_copy_mode_cursor_column_command(
+                        "%1",
+                        {"row": 1, "column": 0, "label": "s"},
+                        {"row": 1, "column": 2},
                     ),
                     {"check": True},
                 )
