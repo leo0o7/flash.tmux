@@ -89,8 +89,10 @@ class TmuxPopupTests(unittest.TestCase):
         self.assertIn("2", command)
         self.assertIn("80", command)
         self.assertIn("24", command)
+        self.assertIn("printf %s", command[-1])
         self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
         self.assertIn("--capture-file '/tmp/flash capture'", command[-1])
+        self.assertIn("--initial-frame-rendered", command[-1])
 
     def test_pane_geometry_command_queries_expanded_popup_coordinates(self):
         command = build_pane_geometry_command("%1")

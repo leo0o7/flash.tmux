@@ -210,14 +210,15 @@ def render_input_state(lines, query, alphabet):
     return render_overlay(lines, query, labeled_matches, matches), labeled_matches
 
 
-def run_input_controller(lines, alphabet, terminal):
+def run_input_controller(lines, alphabet, terminal, draw_initial=True):
     query = ""
     selected_match = None
 
     terminal.enter_raw_mode()
     try:
         rendered, labeled_matches = render_input_state(lines, query, alphabet)
-        terminal.write(rendered, query)
+        if draw_initial:
+            terminal.write(rendered, query)
 
         while selected_match is None:
             key = terminal.read_key()
@@ -387,9 +388,13 @@ def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
     )
 
 
-def build_popup_command(pane, script_path, labels, capture_file, geometry):
+def build_popup_command(pane, script_path, labels, capture_file, geometry, initial_frame=""):
     popup_script = " ".join(
         [
+            "printf",
+            "%s",
+            shlex.quote(initial_frame),
+            ";",
             "python3",
             shlex.quote(script_path),
             "--popup",
@@ -399,6 +404,7 @@ def build_popup_command(pane, script_path, labels, capture_file, geometry):
             shlex.quote(labels),
             "--capture-file",
             shlex.quote(capture_file),
+            "--initial-frame-rendered",
             ";",
             "rm",
             "-f",
@@ -434,8 +440,14 @@ def launch_popup(pane, script_path, labels, captured_text, run_command=subproces
             temporary_file.write(captured_text)
 
         geometry = get_pane_geometry(pane, run_command)
+        initial_text, _ = render_input_state(
+            normalize_visible_lines(captured_text), "", labels
+        )
+        initial_frame = render_terminal_frame(initial_text)
         run_command(
-            build_popup_command(pane, script_path, labels, capture_file, geometry),
+            build_popup_command(
+                pane, script_path, labels, capture_file, geometry, initial_frame
+            ),
             check=True,
         )
     except Exception:
@@ -447,10 +459,17 @@ def launch_popup(pane, script_path, labels, captured_text, run_command=subproces
         raise
 
 
-def run_popup(capture_file_path, pane, labels, terminal, run_command=subprocess.run):
+def run_popup(
+    capture_file_path,
+    pane,
+    labels,
+    terminal,
+    run_command=subprocess.run,
+    draw_initial=True,
+):
     with open(capture_file_path, encoding="utf-8") as capture_file:
         lines = normalize_visible_lines(capture_file.read())
-    selected_match = run_input_controller(lines, labels, terminal)
+    selected_match = run_input_controller(lines, labels, terminal, draw_initial)
     if selected_match is not None:
         move_copy_mode_cursor(pane, selected_match, run_command)
 
@@ -492,6 +511,7 @@ def parse_args(argv):
     parser.add_argument("--labels", required=True)
     parser.add_argument("--pane-in-mode")
     parser.add_argument("--capture-file")
+    parser.add_argument("--initial-frame-rendered", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -505,6 +525,7 @@ def main(argv=None, run_command=subprocess.run):
             args.labels,
             Terminal(sys.stdin, sys.stdout),
             run_command,
+            not args.initial_frame_rendered,
         )
         return 0
 

@@ -110,6 +110,18 @@ class InputControllerTests(unittest.TestCase):
             "\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m",
         )
 
+    def test_can_skip_initial_draw_when_popup_already_rendered_it(self):
+        terminal = FakeTerminal(["b", "e", "\x1b"])
+
+        lines = normalize_visible_lines("beta")
+        run_input_controller(lines, "sdf", terminal, draw_initial=False)
+
+        self.assertEqual(len(terminal.outputs), 2)
+        self.assertEqual(
+            terminal.outputs[0],
+            "\x1b[2m\x1b[1;33ms\x1b[0m\x1b[2meta\x1b[0m",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
