@@ -1,6 +1,0 @@
-{
-  "scripts": {
-    "test": "python3 -m unittest discover -s tests",
-    "typecheck": "python3 -m py_compile scripts/flash.py tests/test_plugin_skeleton.py tests/test_viewport_search.py tests/test_label_assignment.py tests/test_overlay_rendering.py tests/test_input_controller.py tests/test_tmux_popup.py"
-  }
-}
