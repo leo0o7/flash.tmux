@@ -54,7 +54,7 @@ class OverlayRenderingTests(unittest.TestCase):
     def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
         self.assertEqual(
             render_terminal_frame("alpha\nbeta"),
-            "\x1b[H\x1b[2Jalpha\r\nbeta",
+            "\x1b[?25l\x1b[Halpha\r\nbeta\x1b[2;1H\x1b[7m flash:  \x1b[0m\x1b[K\x1b[0J\x1b[?25h",
         )
 
 

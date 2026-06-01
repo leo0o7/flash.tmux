@@ -197,8 +197,11 @@ def render_overlay(lines, query, labeled_matches, all_matches=None):
     return "\n".join(rendered_lines)
 
 
-def render_terminal_frame(text):
-    return "\x1b[H\x1b[2J" + text.replace("\n", "\r\n")
+def render_terminal_frame(text, query=""):
+    lines = text.split("\n")
+    body = "\r\n".join(lines)
+    prompt = f"\x1b[7m flash: {query} \x1b[0m\x1b[K"
+    return "\x1b[?25l\x1b[H" + body + f"\x1b[{len(lines)};1H" + prompt + "\x1b[0J" + "\x1b[?25h"
 
 
 def render_input_state(lines, query, alphabet):
@@ -214,7 +217,7 @@ def run_input_controller(lines, alphabet, terminal):
     terminal.enter_raw_mode()
     try:
         rendered, labeled_matches = render_input_state(lines, query, alphabet)
-        terminal.write(rendered)
+        terminal.write(rendered, query)
 
         while selected_match is None:
             key = terminal.read_key()
@@ -240,7 +243,7 @@ def run_input_controller(lines, alphabet, terminal):
                     continue
 
             rendered, labeled_matches = render_input_state(lines, query, alphabet)
-            terminal.write(rendered)
+            terminal.write(rendered, query)
     finally:
         terminal.restore()
 
@@ -477,8 +480,8 @@ class Terminal:
                 key += self.input_stream.read(2)
         return key
 
-    def write(self, text):
-        self.output_stream.write(render_terminal_frame(text))
+    def write(self, text, query=""):
+        self.output_stream.write(render_terminal_frame(text, query))
         self.output_stream.flush()
 
 
