@@ -33,16 +33,13 @@ def search_visible_lines(lines, query):
 def assign_labels(lines, query, matches, alphabet):
     labeled_matches = []
     ordered_matches = sorted(matches, key=lambda item: (item["row"], item["column"]))
-    available_labels = list(alphabet)
+    available_labels = [
+        label
+        for label in alphabet
+        if not label_extends_any_match(lines, query, ordered_matches, label)
+    ]
     for match in ordered_matches:
-        label = next(
-            (
-                label
-                for label in available_labels
-                if not label_extends_match(lines, query, match, label)
-            ),
-            None,
-        )
+        label = next(iter(available_labels), None)
         if label is None:
             break
         available_labels.remove(label)
@@ -50,6 +47,10 @@ def assign_labels(lines, query, matches, alphabet):
             {"row": match["row"], "column": match["column"], "label": label}
         )
     return labeled_matches
+
+
+def label_extends_any_match(lines, query, matches, label):
+    return any(label_extends_match(lines, query, match, label) for match in matches)
 
 
 def label_extends_match(lines, query, match, label):

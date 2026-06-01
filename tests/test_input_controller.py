@@ -71,6 +71,14 @@ class InputControllerTests(unittest.TestCase):
         self.assertEqual(result, {"row": 1, "column": 0, "label": "s"})
         self.assertTrue(terminal.restored)
 
+    def test_search_continuation_key_takes_precedence_over_visible_label(self):
+        terminal = FakeTerminal(["b", "e", "s"])
+
+        result = run_input_controller(["beta", "bravo"], "se", terminal)
+
+        self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
+        self.assertEqual(terminal.outputs[-1], "seta\nbravo")
+
     def test_enter_does_not_select_first_match(self):
         terminal = FakeTerminal(["b", "e", "\r", "s"])
 
