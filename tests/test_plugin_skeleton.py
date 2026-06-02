@@ -11,12 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PluginSkeletonTests(unittest.TestCase):
-    def test_tmux_entrypoint_binds_configured_copy_mode_vi_key_to_python(self):
+    def test_tmux_entrypoint_binds_configured_copy_mode_keys_to_python(self):
         entrypoint = (ROOT / "flash.tmux").read_text()
 
         self.assertIn("set-option -gqo @flash-key s", entrypoint)
         self.assertIn("set-option -gqo @flash-labels", entrypoint)
         self.assertIn("bind-key -T copy-mode-vi '#{@flash-key}'", entrypoint)
+        self.assertIn("bind-key -T copy-mode '#{@flash-key}'", entrypoint)
         self.assertIn("python3", entrypoint)
         self.assertIn("scripts/flash.py", entrypoint)
         self.assertIn("--pane '##{pane_id}'", entrypoint)
