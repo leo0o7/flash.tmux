@@ -55,7 +55,7 @@ set -g @flash-key f
 ```
 
 `@flash-labels` controls the label alphabet. Earlier characters are assigned first.
-The default is `asdfghjklqwertyuiopzxcvbnm`:
+The default is `asdfghjklASDFHJKLqwertyuiopzxcvbnmQWERTYUIOPZXCVBNM`:
 
 ```tmux
 set -g @flash-labels 'asdfjkl;'

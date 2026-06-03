@@ -3,7 +3,7 @@
 CURRENT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 tmux set-option -gqo @flash-key s
-tmux set-option -gqo @flash-labels asdfghjklqwertyuiopzxcvbnm
+tmux set-option -gqo @flash-labels asdfghjklASDFHJKLqwertyuiopzxcvbnmQWERTYUIOPZXCVBNM
 
 flash_key="$(tmux show-options -gqv @flash-key)"
 

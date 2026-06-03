@@ -16,9 +16,13 @@ class PluginSkeletonTests(unittest.TestCase):
 
         self.assertIn("#!/usr/bin/env sh", entrypoint)
         self.assertIn("tmux set-option -gqo @flash-key s", entrypoint)
-        self.assertIn("tmux set-option -gqo @flash-labels", entrypoint)
-        self.assertIn("bind-key -T copy-mode-vi \"$flash_key\"", entrypoint)
-        self.assertIn("bind-key -T copy-mode \"$flash_key\"", entrypoint)
+        self.assertIn(
+            "tmux set-option -gqo @flash-labels "
+            "asdfghjklASDFHJKLqwertyuiopzxcvbnmQWERTYUIOPZXCVBNM",
+            entrypoint,
+        )
+        self.assertIn('bind-key -T copy-mode-vi "$flash_key"', entrypoint)
+        self.assertIn('bind-key -T copy-mode "$flash_key"', entrypoint)
         self.assertIn("python3", entrypoint)
         self.assertIn("scripts/flash.py", entrypoint)
         self.assertIn("--pane '#{pane_id}'", entrypoint)
