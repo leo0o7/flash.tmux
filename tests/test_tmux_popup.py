@@ -11,6 +11,7 @@ from scripts.flash import (
     build_move_copy_mode_cursor_row_command,
     build_pane_geometry_command,
     build_popup_command,
+    get_copy_mode_viewport,
     run_popup,
     StyleConfig,
 )
@@ -74,6 +75,14 @@ class TmuxPopupTests(unittest.TestCase):
                 "#{pane_height} #{scroll_position}",
             ],
         )
+
+    def test_copy_mode_viewport_defaults_empty_scroll_position_to_bottom(self):
+        def fake_run(command, **kwargs):
+            return SimpleNamespace(stdout="50 \n")
+
+        viewport = get_copy_mode_viewport("%1", fake_run)
+
+        self.assertEqual(viewport, {"height": 50, "scroll_position": 0})
 
     def test_popup_command_runs_borderless_over_target_pane(self):
         command = build_popup_command(

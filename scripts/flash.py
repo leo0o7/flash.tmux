@@ -344,7 +344,9 @@ def get_copy_mode_viewport(pane, run_command=subprocess.run):
         capture_output=True,
         text=True,
     )
-    height, scroll_position = result.stdout.split()
+    parts = result.stdout.split()
+    height = parts[0]
+    scroll_position = parts[1] if len(parts) > 1 else "0"
     return {"height": int(height), "scroll_position": int(scroll_position or 0)}
 
 
