@@ -14,15 +14,16 @@ class PluginSkeletonTests(unittest.TestCase):
     def test_tmux_entrypoint_binds_configured_copy_mode_keys_to_python(self):
         entrypoint = (ROOT / "flash.tmux").read_text()
 
-        self.assertIn("set-option -gqo @flash-key s", entrypoint)
-        self.assertIn("set-option -gqo @flash-labels", entrypoint)
-        self.assertIn("bind-key -T copy-mode-vi '#{@flash-key}'", entrypoint)
-        self.assertIn("bind-key -T copy-mode '#{@flash-key}'", entrypoint)
+        self.assertIn("#!/usr/bin/env sh", entrypoint)
+        self.assertIn("tmux set-option -gqo @flash-key s", entrypoint)
+        self.assertIn("tmux set-option -gqo @flash-labels", entrypoint)
+        self.assertIn("bind-key -T copy-mode-vi \"$flash_key\"", entrypoint)
+        self.assertIn("bind-key -T copy-mode \"$flash_key\"", entrypoint)
         self.assertIn("python3", entrypoint)
         self.assertIn("scripts/flash.py", entrypoint)
-        self.assertIn("--pane '##{pane_id}'", entrypoint)
-        self.assertIn("--labels '##{@flash-labels}'", entrypoint)
-        self.assertIn("--pane-in-mode '##{pane_in_mode}'", entrypoint)
+        self.assertIn("--pane '#{pane_id}'", entrypoint)
+        self.assertIn("--labels '#{@flash-labels}'", entrypoint)
+        self.assertIn("--pane-in-mode '#{pane_in_mode}'", entrypoint)
         self.assertNotIn("uv", entrypoint)
 
     def test_python_entrypoint_noops_outside_copy_mode(self):
