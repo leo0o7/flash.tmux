@@ -1,13 +1,44 @@
 import unittest
 
-from scripts.flash import AnsiLine, render_overlay, render_terminal_frame
+from scripts.flash import AnsiLine, StyleConfig, render_overlay, render_terminal_frame
+
+
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
+MATCH = "\x1b[38;2;255;209;102m"
+LABEL = "\x1b[38;2;29;31;33m\x1b[48;2;235;107;100m"
+PROMPT = "\x1b[38;2;29;31;33m\x1b[48;2;235;107;100m"
+
+
+def label_text(label):
+    return LABEL + label + RESET + DIM + MATCH
 
 
 class OverlayRenderingTests(unittest.TestCase):
+    def test_custom_label_colors_accept_leading_hash(self):
+        style = StyleConfig(label_bg="#112233", label_fg="#aabbcc")
+
+        rendered = render_overlay(
+            ["target"],
+            "target",
+            [{"row": 0, "column": 0, "label": "s"}],
+            style=style,
+        )
+
+        self.assertIn("\x1b[38;2;170;187;204m", rendered)
+        self.assertIn("\x1b[48;2;17;34;51m", rendered)
+
+    def test_backdrop_style_can_disable_dim(self):
+        style = StyleConfig(backdrop_style="none")
+
+        rendered = render_overlay(["target"], "zz", [], style=style)
+
+        self.assertEqual(rendered, "target" + RESET)
+
     def test_renders_visible_viewport_without_extra_prompt_row(self):
         self.assertEqual(
             render_overlay(["alpha", "beta"], "be", []),
-            "\x1b[2malpha\x1b[0m\n\x1b[2mbeta\x1b[0m",
+            DIM + "alpha" + RESET + "\n" + DIM + "beta" + RESET,
         )
 
     def test_overlays_labels_on_first_character_of_labeled_matches(self):
@@ -21,8 +52,27 @@ class OverlayRenderingTests(unittest.TestCase):
                     {"row": 1, "column": 0, "label": "c"},
                 ],
             ),
-            "\x1b[2m\x1b[1;33maarget\x1b[0m\x1b[2m \x1b[1;33mbarget\x1b[0m\x1b[2m\x1b[0m\n"
-            "\x1b[2m\x1b[1;33mcarget\x1b[0m\x1b[2m\x1b[0m",
+            DIM
+            + MATCH
+            + label_text("a")
+            + "arget"
+            + RESET
+            + DIM
+            + " "
+            + MATCH
+            + label_text("b")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET
+            + "\n"
+            + DIM
+            + MATCH
+            + label_text("c")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET,
         )
 
     def test_preserves_line_grid_when_overlaying_labels(self):
@@ -38,8 +88,8 @@ class OverlayRenderingTests(unittest.TestCase):
         self.assertEqual(
             rendered_lines[:2],
             [
-                "\x1b[2m  \x1b[1;33msarget\x1b[0m\x1b[2m  \x1b[0m",
-                "\x1b[2mxx \x1b[1;33mdarget\x1b[0m\x1b[2m\x1b[0m",
+                DIM + "  " + MATCH + label_text("s") + "arget" + RESET + DIM + "  " + RESET,
+                DIM + "xx " + MATCH + label_text("d") + "arget" + RESET + DIM + RESET,
             ],
         )
 
@@ -47,14 +97,18 @@ class OverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(["alpha", "beta"], "zz", [])
 
         self.assertEqual(
-            rendered, "\x1b[2malpha\x1b[0m\n\x1b[2mbeta\x1b[0m"
+            rendered, DIM + "alpha" + RESET + "\n" + DIM + "beta" + RESET
         )
         self.assertIn("\x1b[2m", rendered)
 
     def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
         self.assertEqual(
             render_terminal_frame("alpha\nbeta"),
-            "\x1b[?25l\x1b[Halpha\r\nbeta\x1b[2;1H\x1b[7m flash:  \x1b[0m\x1b[K\x1b[0J\x1b[?25h",
+            "\x1b[?25l\x1b[Halpha\r\nbeta\x1b[2;1H"
+            + PROMPT
+            + " flash:  "
+            + RESET
+            + "\x1b[K\x1b[0J\x1b[?25h",
         )
 
 
@@ -69,7 +123,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[31m\x1b[1;33m\x1b[7ma\x1b[27mello\x1b[0m\x1b[2m\x1b[0m world\x1b[0m",
+            DIM + "\x1b[31m" + MATCH + label_text("a") + "ello" + RESET + DIM + RESET + " world" + RESET,
         )
 
     def test_label_on_fg_colored_text(self):
@@ -82,7 +136,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[32m\x1b[1;33m\x1b[7ms\x1b[27mreen\x1b[0m\x1b[2m\x1b[0m\x1b[0m",
+            DIM + "\x1b[32m" + MATCH + label_text("s") + "reen" + RESET + DIM + RESET + RESET,
         )
 
     def test_label_on_bg_colored_text(self):
@@ -95,7 +149,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[44m\x1b[1;33m\x1b[7md\x1b[27mlue\x1b[0m\x1b[2m bg\x1b[0m\x1b[0m",
+            DIM + "\x1b[44m" + MATCH + label_text("d") + "lue" + RESET + DIM + " bg" + RESET + RESET,
         )
 
     def test_label_at_middle_visible_position_in_styled_line(self):
@@ -108,7 +162,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[33mabc\x1b[1;33m\x1b[7ms\x1b[27marget\x1b[0m\x1b[2mxyz\x1b[0m\x1b[0m",
+            DIM + "\x1b[33mabc" + MATCH + label_text("s") + "arget" + RESET + DIM + "xyz" + RESET + RESET,
         )
 
     def test_labels_on_plain_lines_through_ansiline_produce_v1_output(self):
@@ -125,15 +179,34 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[1;33maarget\x1b[0m\x1b[2m \x1b[1;33mbarget\x1b[0m\x1b[2m\x1b[0m\n"
-            "\x1b[2m\x1b[1;33mcarget\x1b[0m\x1b[2m\x1b[0m",
+            DIM
+            + MATCH
+            + label_text("a")
+            + "arget"
+            + RESET
+            + DIM
+            + " "
+            + MATCH
+            + label_text("b")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET
+            + "\n"
+            + DIM
+            + MATCH
+            + label_text("c")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET,
         )
 
     def test_no_match_state_renders_styled_content_cleanly(self):
         lines = [AnsiLine("\x1b[31mhello\x1b[0m")]
         rendered = render_overlay(lines, "zz", [])
 
-        self.assertEqual(rendered, "\x1b[2m\x1b[31mhello\x1b[0m\x1b[0m")
+        self.assertEqual(rendered, DIM + "\x1b[31mhello" + RESET + RESET)
 
     def test_empty_query_state_renders_styled_content_cleanly(self):
         lines = [AnsiLine("\x1b[31mhello\x1b[0m")]
@@ -154,7 +227,21 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[31m\x1b[1;33m\x1b[7ma\x1b[27mello\x1b[0m\x1b[2m \x1b[1;33m\x1b[7mb\x1b[27mello\x1b[0m\x1b[2m\x1b[0m\x1b[0m",
+            DIM
+            + "\x1b[31m"
+            + MATCH
+            + label_text("a")
+            + "ello"
+            + RESET
+            + DIM
+            + " "
+            + MATCH
+            + label_text("b")
+            + "ello"
+            + RESET
+            + DIM
+            + RESET
+            + RESET,
         )
 
     def test_label_styling_resets_at_line_boundaries(self):
@@ -172,7 +259,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         self.assertNotIn("\x1b[7m", second)
         self.assertEqual(
             first,
-            "\x1b[2m\x1b[32m\x1b[1;33m\x1b[7ms\x1b[27mello\x1b[0m\x1b[2m\x1b[0m\x1b[0m",
+            DIM + "\x1b[32m" + MATCH + label_text("s") + "ello" + RESET + DIM + RESET + RESET,
         )
         self.assertEqual(second, "\x1b[2mworld\x1b[0m")
 
@@ -186,7 +273,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[31m\x1b[1;33m\x1b[7ma\x1b[27med\x1b[0m\x1b[2m\x1b[32mgreen\x1b[0m\x1b[0m",
+            DIM + "\x1b[31m" + MATCH + label_text("a") + "ed" + RESET + DIM + "\x1b[32mgreen" + RESET + RESET,
         )
 
 
@@ -202,7 +289,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[1;33maello\x1b[0m\x1b[2m world\x1b[0m",
+            DIM + MATCH + label_text("a") + "ello" + RESET + DIM + " world" + RESET,
         )
 
     def test_active_query_dims_styled_backdrop(self):
@@ -216,7 +303,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[31m\x1b[1;33m\x1b[7ma\x1b[27mello\x1b[0m\x1b[2m\x1b[0m\x1b[0m",
+            DIM + "\x1b[31m" + MATCH + label_text("a") + "ello" + RESET + DIM + RESET + RESET,
         )
 
     def test_match_highlight_applies_to_remaining_chars_after_label(self):
@@ -228,7 +315,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
             [{"row": 0, "column": 0}],
         )
 
-        self.assertIn("\x1b[27mello\x1b[0m\x1b[2m", rendered)
+        self.assertIn(MATCH + "ello" + RESET + DIM, rendered)
 
     def test_two_labeled_matches_on_plain_line(self):
         lines = ["target target"]
@@ -247,7 +334,19 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[1;33maarget\x1b[0m\x1b[2m \x1b[1;33mbarget\x1b[0m\x1b[2m\x1b[0m",
+            DIM
+            + MATCH
+            + label_text("a")
+            + "arget"
+            + RESET
+            + DIM
+            + " "
+            + MATCH
+            + label_text("b")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET,
         )
 
     def test_unlabeled_match_gets_highlight_without_label(self):
@@ -261,7 +360,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[1;33mhello\x1b[0m\x1b[2m world\x1b[0m",
+            DIM + MATCH + "hello" + RESET + DIM + " world" + RESET,
         )
 
     def test_no_match_with_active_query_shows_dim_only(self):
@@ -270,9 +369,9 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(
             rendered,
-            "\x1b[2m\x1b[33mno match\x1b[0m\x1b[0m",
+            DIM + "\x1b[33mno match" + RESET + RESET,
         )
-        self.assertNotIn("\x1b[1;33m", rendered)
+        self.assertNotIn(MATCH, rendered)
         self.assertNotIn("\x1b[7m", rendered)
 
     def test_empty_query_shows_undimmed_clean_content(self):
@@ -281,7 +380,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
 
         self.assertEqual(rendered, "\x1b[31mclean\x1b[0m")
         self.assertNotIn("\x1b[2m", rendered)
-        self.assertNotIn("\x1b[1;33m", rendered)
+        self.assertNotIn(MATCH, rendered)
 
     def test_dimming_resets_at_line_boundaries(self):
         lines = [

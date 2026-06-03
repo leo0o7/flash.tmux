@@ -21,12 +21,26 @@ class PluginSkeletonTests(unittest.TestCase):
             "asdfghjklASDFHJKLqwertyuiopzxcvbnmQWERTYUIOPZXCVBNM",
             entrypoint,
         )
+        self.assertIn('tmux set-option -gqo @flash-label-bg "#eb6b64"', entrypoint)
+        self.assertIn('tmux set-option -gqo @flash-label-fg "#1d1f21"', entrypoint)
+        self.assertIn('tmux set-option -gqo @flash-match-fg "#ffd166"', entrypoint)
+        self.assertIn('tmux set-option -gqo @flash-match-bg ""', entrypoint)
+        self.assertIn('tmux set-option -gqo @flash-prompt-bg "#eb6b64"', entrypoint)
+        self.assertIn('tmux set-option -gqo @flash-prompt-fg "#1d1f21"', entrypoint)
+        self.assertIn("tmux set-option -gqo @flash-backdrop-style dim", entrypoint)
         self.assertIn('bind-key -T copy-mode-vi "$flash_key"', entrypoint)
         self.assertIn('bind-key -T copy-mode "$flash_key"', entrypoint)
         self.assertIn("python3", entrypoint)
         self.assertIn("scripts/flash.py", entrypoint)
         self.assertIn("--pane '#{pane_id}'", entrypoint)
         self.assertIn("--labels '#{@flash-labels}'", entrypoint)
+        self.assertIn("--label-bg '#{@flash-label-bg}'", entrypoint)
+        self.assertIn("--label-fg '#{@flash-label-fg}'", entrypoint)
+        self.assertIn("--match-fg '#{@flash-match-fg}'", entrypoint)
+        self.assertIn("--match-bg '#{@flash-match-bg}'", entrypoint)
+        self.assertIn("--prompt-bg '#{@flash-prompt-bg}'", entrypoint)
+        self.assertIn("--prompt-fg '#{@flash-prompt-fg}'", entrypoint)
+        self.assertIn("--backdrop-style '#{@flash-backdrop-style}'", entrypoint)
         self.assertIn("--pane-in-mode '#{pane_in_mode}'", entrypoint)
         self.assertNotIn("uv", entrypoint)
 
@@ -50,6 +64,29 @@ class PluginSkeletonTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("not in copy-mode", result.stderr)
+
+    def test_python_entrypoint_rejects_invalid_color(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "flash.py"),
+                "--pane",
+                "%1",
+                "--labels",
+                "asdf",
+                "--pane-in-mode",
+                "0",
+                "--label-bg",
+                "red",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("expected #RRGGBB", result.stderr)
 
     def test_python_entrypoint_accepts_copy_mode_invocation_without_mutation(self):
         calls = []

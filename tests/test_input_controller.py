@@ -3,6 +3,19 @@ import unittest
 from scripts.flash import normalize_visible_lines, run_input_controller
 
 
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
+MATCH = "\x1b[38;2;255;209;102m"
+LABEL = "\x1b[38;2;29;31;33m\x1b[48;2;235;107;100m"
+
+
+def label_text(label):
+    return LABEL + label + RESET + DIM + MATCH
+
+
+MATCHED_BETA = DIM + MATCH + label_text("s") + "e" + RESET + DIM + "ta" + RESET
+
+
 class FakeTerminal:
     def __init__(self, keys):
         self.keys = list(keys)
@@ -33,7 +46,7 @@ class InputControllerTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(
             terminal.outputs[-1],
-            "\x1b[2malpha\x1b[0m\n\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m",
+            DIM + "alpha" + RESET + "\n" + MATCHED_BETA,
         )
         self.assertTrue(terminal.restored)
 
@@ -45,7 +58,7 @@ class InputControllerTests(unittest.TestCase):
 
         self.assertEqual(
             terminal.outputs[-1],
-            "\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m",
+            MATCHED_BETA,
         )
 
     def test_escape_and_ctrl_c_cancel_without_selection(self):
@@ -74,7 +87,7 @@ class InputControllerTests(unittest.TestCase):
 
         self.assertEqual(
             terminal.outputs[-1],
-            "\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m",
+            MATCHED_BETA,
         )
 
     def test_visible_label_selects_match_and_restores_terminal(self):
@@ -95,7 +108,7 @@ class InputControllerTests(unittest.TestCase):
         self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
         self.assertEqual(
             terminal.outputs[-1],
-            "\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m\n\x1b[2mbravo\x1b[0m",
+            MATCHED_BETA + "\n" + DIM + "bravo" + RESET,
         )
 
     def test_enter_does_not_select_first_match(self):
@@ -107,7 +120,7 @@ class InputControllerTests(unittest.TestCase):
         self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
         self.assertEqual(
             terminal.outputs[-1],
-            "\x1b[2m\x1b[1;33mse\x1b[0m\x1b[2mta\x1b[0m",
+            MATCHED_BETA,
         )
 
     def test_can_skip_initial_draw_when_popup_already_rendered_it(self):
@@ -119,7 +132,7 @@ class InputControllerTests(unittest.TestCase):
         self.assertEqual(len(terminal.outputs), 2)
         self.assertEqual(
             terminal.outputs[0],
-            "\x1b[2m\x1b[1;33ms\x1b[0m\x1b[2meta\x1b[0m",
+            DIM + MATCH + label_text("s") + RESET + DIM + "eta" + RESET,
         )
 
 

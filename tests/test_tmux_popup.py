@@ -12,6 +12,7 @@ from scripts.flash import (
     build_pane_geometry_command,
     build_popup_command,
     run_popup,
+    StyleConfig,
 )
 
 
@@ -93,6 +94,32 @@ class TmuxPopupTests(unittest.TestCase):
         self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
         self.assertIn("--capture-file '/tmp/flash capture'", command[-1])
         self.assertIn("--initial-frame-rendered", command[-1])
+
+    def test_popup_command_passes_style_options_to_subprocess(self):
+        command = build_popup_command(
+            "%1",
+            "/plugin/scripts/flash.py",
+            "asdf",
+            "/tmp/capture",
+            {"left": "1", "top": "2", "width": "80", "height": "24"},
+            style=StyleConfig(
+                label_bg="#112233",
+                label_fg="#aabbcc",
+                match_fg="#445566",
+                match_bg="#778899",
+                prompt_bg="#abcdef",
+                prompt_fg="#123456",
+                backdrop_style="none",
+            ),
+        )
+
+        self.assertIn("--label-bg '#112233'", command[-1])
+        self.assertIn("--label-fg '#aabbcc'", command[-1])
+        self.assertIn("--match-fg '#445566'", command[-1])
+        self.assertIn("--match-bg '#778899'", command[-1])
+        self.assertIn("--prompt-bg '#abcdef'", command[-1])
+        self.assertIn("--prompt-fg '#123456'", command[-1])
+        self.assertIn("--backdrop-style none", command[-1])
 
     def test_pane_geometry_command_queries_expanded_popup_coordinates(self):
         command = build_pane_geometry_command("%1")

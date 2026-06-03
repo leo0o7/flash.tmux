@@ -61,11 +61,24 @@ The default is `asdfghjklASDFHJKLqwertyuiopzxcvbnmQWERTYUIOPZXCVBNM`:
 set -g @flash-labels 'asdfjkl;'
 ```
 
+Colors can be configured like this:
+
+```tmux
+set -g @flash-label-bg "#eb6b64"
+set -g @flash-label-fg "#1d1f21"
+set -g @flash-match-fg "#ffd166"
+set -g @flash-match-bg ""
+set -g @flash-prompt-bg "#eb6b64"
+set -g @flash-prompt-fg "#1d1f21"
+set -g @flash-backdrop-style dim # or none
+```
+
 Example with TPM:
 
 ```tmux
 set -g @flash-key f
 set -g @flash-labels 'asdfjkl;'
+set -g @flash-label-bg "#eb6b64"
 
 set -g @plugin 'leo0o7/flash.tmux'
 ```

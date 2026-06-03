@@ -10,6 +10,63 @@ import termios
 import tty
 
 
+DEFAULT_LABEL_BG = "#eb6b64"
+DEFAULT_LABEL_FG = "#1d1f21"
+DEFAULT_MATCH_FG = "#ffd166"
+DEFAULT_MATCH_BG = ""
+DEFAULT_PROMPT_BG = "#eb6b64"
+DEFAULT_PROMPT_FG = "#1d1f21"
+DEFAULT_BACKDROP_STYLE = "dim"
+
+
+class StyleConfig:
+    def __init__(
+        self,
+        label_bg=DEFAULT_LABEL_BG,
+        label_fg=DEFAULT_LABEL_FG,
+        match_fg=DEFAULT_MATCH_FG,
+        match_bg=DEFAULT_MATCH_BG,
+        prompt_bg=DEFAULT_PROMPT_BG,
+        prompt_fg=DEFAULT_PROMPT_FG,
+        backdrop_style=DEFAULT_BACKDROP_STYLE,
+    ):
+        self.label = _ansi_style(fg=label_fg, bg=label_bg)
+        self.match = _ansi_style(fg=match_fg, bg=match_bg)
+        self.prompt = _ansi_style(fg=prompt_fg, bg=prompt_bg)
+        self.backdrop = "\x1b[2m" if backdrop_style == "dim" else ""
+        self.label_bg = label_bg
+        self.label_fg = label_fg
+        self.match_fg = match_fg
+        self.match_bg = match_bg
+        self.prompt_bg = prompt_bg
+        self.prompt_fg = prompt_fg
+        self.backdrop_style = backdrop_style
+
+
+def _ansi_style(fg="", bg=""):
+    return _ansi_color(fg, foreground=True) + _ansi_color(bg, foreground=False)
+
+
+def _ansi_color(value, foreground):
+    if value == "":
+        return ""
+    red, green, blue = _parse_hex_color(value)
+    prefix = "38" if foreground else "48"
+    return f"\x1b[{prefix};2;{red};{green};{blue}m"
+
+
+def _parse_hex_color(value):
+    color = value.strip()
+    if color.startswith("#"):
+        color = color[1:]
+    if len(color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in color):
+        raise ValueError(f"invalid color {value!r}; expected #RRGGBB")
+    return int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16)
+
+
+DEFAULT_STYLE = StyleConfig()
+
+
 class AnsiLine:
     def __init__(self, raw):
         self.raw = raw
@@ -124,7 +181,7 @@ def label_extends_match(lines, query, match, label):
     return next_character.lower() == label.lower()
 
 
-def render_overlay(lines, query, labeled_matches, all_matches=None):
+def render_overlay(lines, query, labeled_matches, all_matches=None, style=DEFAULT_STYLE):
     if all_matches is None:
         all_matches = labeled_matches
 
@@ -151,7 +208,7 @@ def render_overlay(lines, query, labeled_matches, all_matches=None):
             rendered_lines.append(raw)
             continue
 
-        parts = ["\x1b[2m"]
+        parts = [style.backdrop]
 
         if has_ansi:
             ri = 0
@@ -170,26 +227,32 @@ def render_overlay(lines, query, labeled_matches, all_matches=None):
                     ri = j
                 else:
                     if vi in match_starts:
-                        parts.append("\x1b[1;33m")
+                        parts.append(style.match)
                     if vi in labeled_positions:
                         label = labeled_positions[vi]
-                        parts.append("\x1b[7m" + label + "\x1b[27m")
+                        parts.append(style.label + label + "\x1b[0m" + style.backdrop + style.match)
                     else:
                         parts.append(c)
                     if vi + 1 in match_ends:
-                        parts.append("\x1b[0m\x1b[2m")
+                        parts.append("\x1b[0m" + style.backdrop)
                     ri += 1
                     vi += 1
         else:
             for vi in range(len(visible_text)):
                 if vi in match_starts:
-                    parts.append("\x1b[1;33m")
+                    parts.append(style.match)
                 if vi in labeled_positions:
-                    parts.append(labeled_positions[vi])
+                    parts.append(
+                        style.label
+                        + labeled_positions[vi]
+                        + "\x1b[0m"
+                        + style.backdrop
+                        + style.match
+                    )
                 else:
                     parts.append(visible_text[vi])
                 if vi + 1 in match_ends:
-                    parts.append("\x1b[0m\x1b[2m")
+                    parts.append("\x1b[0m" + style.backdrop)
 
         parts.append("\x1b[0m")
         rendered_lines.append("".join(parts))
@@ -197,26 +260,26 @@ def render_overlay(lines, query, labeled_matches, all_matches=None):
     return "\n".join(rendered_lines)
 
 
-def render_terminal_frame(text, query=""):
+def render_terminal_frame(text, query="", style=DEFAULT_STYLE):
     lines = text.split("\n")
     body = "\r\n".join(lines)
-    prompt = f"\x1b[7m flash: {query} \x1b[0m\x1b[K"
+    prompt = f"{style.prompt} flash: {query} \x1b[0m\x1b[K"
     return "\x1b[?25l\x1b[H" + body + f"\x1b[{len(lines)};1H" + prompt + "\x1b[0J" + "\x1b[?25h"
 
 
-def render_input_state(lines, query, alphabet):
+def render_input_state(lines, query, alphabet, style=DEFAULT_STYLE):
     matches = search_visible_lines(lines, query)
     labeled_matches = assign_labels(lines, query, matches, alphabet)
-    return render_overlay(lines, query, labeled_matches, matches), labeled_matches
+    return render_overlay(lines, query, labeled_matches, matches, style), labeled_matches
 
 
-def run_input_controller(lines, alphabet, terminal, draw_initial=True):
+def run_input_controller(lines, alphabet, terminal, draw_initial=True, style=DEFAULT_STYLE):
     query = ""
     selected_match = None
 
     terminal.enter_raw_mode()
     try:
-        rendered, labeled_matches = render_input_state(lines, query, alphabet)
+        rendered, labeled_matches = render_input_state(lines, query, alphabet, style)
         if draw_initial:
             terminal.write(rendered, query)
 
@@ -243,7 +306,7 @@ def run_input_controller(lines, alphabet, terminal, draw_initial=True):
                 else:
                     continue
 
-            rendered, labeled_matches = render_input_state(lines, query, alphabet)
+            rendered, labeled_matches = render_input_state(lines, query, alphabet, style)
             terminal.write(rendered, query)
     finally:
         terminal.restore()
@@ -388,7 +451,9 @@ def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
     )
 
 
-def build_popup_command(pane, script_path, labels, capture_file, geometry, initial_frame=""):
+def build_popup_command(
+    pane, script_path, labels, capture_file, geometry, initial_frame="", style=DEFAULT_STYLE
+):
     popup_script = " ".join(
         [
             "printf",
@@ -404,6 +469,20 @@ def build_popup_command(pane, script_path, labels, capture_file, geometry, initi
             shlex.quote(labels),
             "--capture-file",
             shlex.quote(capture_file),
+            "--label-bg",
+            shlex.quote(style.label_bg),
+            "--label-fg",
+            shlex.quote(style.label_fg),
+            "--match-fg",
+            shlex.quote(style.match_fg),
+            "--match-bg",
+            shlex.quote(style.match_bg),
+            "--prompt-bg",
+            shlex.quote(style.prompt_bg),
+            "--prompt-fg",
+            shlex.quote(style.prompt_fg),
+            "--backdrop-style",
+            shlex.quote(style.backdrop_style),
             "--initial-frame-rendered",
             ";",
             "rm",
@@ -430,7 +509,9 @@ def build_popup_command(pane, script_path, labels, capture_file, geometry, initi
     ]
 
 
-def launch_popup(pane, script_path, labels, captured_text, run_command=subprocess.run):
+def launch_popup(
+    pane, script_path, labels, captured_text, style=DEFAULT_STYLE, run_command=subprocess.run
+):
     capture_file = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -441,12 +522,12 @@ def launch_popup(pane, script_path, labels, captured_text, run_command=subproces
 
         geometry = get_pane_geometry(pane, run_command)
         initial_text, _ = render_input_state(
-            normalize_visible_lines(captured_text), "", labels
+            normalize_visible_lines(captured_text), "", labels, style
         )
-        initial_frame = render_terminal_frame(initial_text)
+        initial_frame = render_terminal_frame(initial_text, style=style)
         run_command(
             build_popup_command(
-                pane, script_path, labels, capture_file, geometry, initial_frame
+                pane, script_path, labels, capture_file, geometry, initial_frame, style
             ),
             check=True,
         )
@@ -466,18 +547,20 @@ def run_popup(
     terminal,
     run_command=subprocess.run,
     draw_initial=True,
+    style=DEFAULT_STYLE,
 ):
     with open(capture_file_path, encoding="utf-8") as capture_file:
         lines = normalize_visible_lines(capture_file.read())
-    selected_match = run_input_controller(lines, labels, terminal, draw_initial)
+    selected_match = run_input_controller(lines, labels, terminal, draw_initial, style)
     if selected_match is not None:
         move_copy_mode_cursor(pane, selected_match, run_command)
 
 
 class Terminal:
-    def __init__(self, input_stream, output_stream):
+    def __init__(self, input_stream, output_stream, style=DEFAULT_STYLE):
         self.input_stream = input_stream
         self.output_stream = output_stream
+        self.style = style
         self.original_attributes = None
 
     def enter_raw_mode(self):
@@ -500,7 +583,7 @@ class Terminal:
         return key
 
     def write(self, text, query=""):
-        self.output_stream.write(render_terminal_frame(text, query))
+        self.output_stream.write(render_terminal_frame(text, query, self.style))
         self.output_stream.flush()
 
 
@@ -512,20 +595,43 @@ def parse_args(argv):
     parser.add_argument("--pane-in-mode")
     parser.add_argument("--capture-file")
     parser.add_argument("--initial-frame-rendered", action="store_true")
+    parser.add_argument("--label-bg", default=DEFAULT_LABEL_BG)
+    parser.add_argument("--label-fg", default=DEFAULT_LABEL_FG)
+    parser.add_argument("--match-fg", default=DEFAULT_MATCH_FG)
+    parser.add_argument("--match-bg", default=DEFAULT_MATCH_BG)
+    parser.add_argument("--prompt-bg", default=DEFAULT_PROMPT_BG)
+    parser.add_argument("--prompt-fg", default=DEFAULT_PROMPT_FG)
+    parser.add_argument(
+        "--backdrop-style", choices=("dim", "none"), default=DEFAULT_BACKDROP_STYLE
+    )
     return parser.parse_args(argv)
 
 
 def main(argv=None, run_command=subprocess.run):
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        style = StyleConfig(
+            label_bg=args.label_bg,
+            label_fg=args.label_fg,
+            match_fg=args.match_fg,
+            match_bg=args.match_bg,
+            prompt_bg=args.prompt_bg,
+            prompt_fg=args.prompt_fg,
+            backdrop_style=args.backdrop_style,
+        )
+    except ValueError as error:
+        print(f"flash.tmux: {error}", file=sys.stderr)
+        return 2
 
     if args.popup:
         run_popup(
             args.capture_file,
             args.pane,
             args.labels,
-            Terminal(sys.stdin, sys.stdout),
+            Terminal(sys.stdin, sys.stdout, style),
             run_command,
             not args.initial_frame_rendered,
+            style,
         )
         return 0
 
@@ -539,6 +645,7 @@ def main(argv=None, run_command=subprocess.run):
         os.path.abspath(__file__),
         args.labels,
         captured_text,
+        style,
         run_command,
     )
     return 0
