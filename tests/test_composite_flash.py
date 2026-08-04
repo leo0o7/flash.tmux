@@ -181,7 +181,8 @@ class CompositeLabelAssignmentTests(unittest.TestCase):
                     "column": 0,
                     "global_row": 0,
                     "global_column": 0,
-                    "label": "a",
+                    "primary": "a",
+                    "secondary": None,
                 },
                 {
                     "pane_id": "%2",
@@ -189,7 +190,8 @@ class CompositeLabelAssignmentTests(unittest.TestCase):
                     "column": 0,
                     "global_row": 1,
                     "global_column": 10,
-                    "label": "b",
+                    "primary": "b",
+                    "secondary": None,
                 },
             ],
         )
@@ -201,17 +203,21 @@ class CompositeLabelAssignmentTests(unittest.TestCase):
         labeled = assign_composite_labels([single], "se", matches, "atx")
 
         self.assertEqual(
-            [match["label"] for match in labeled],
+            [match["primary"] for match in labeled],
             ["x"],
         )
 
-    def test_unlabeled_matches_stop_when_labels_run_out(self):
-        single = pane(["target target", "target"], "%1", 0, 0, 13, 2)
+    def test_excess_matches_stop_when_token_capacity_is_exhausted(self):
+        single = pane(["target target target target target"], "%1", 0, 0, 40, 1)
         matches = search_composite([single], "target")
 
         labeled = assign_composite_labels([single], "target", matches, "ab")
 
-        self.assertEqual([match["label"] for match in labeled], ["a", "b"])
+        self.assertEqual(
+            [match["primary"] for match in labeled],
+            ["a", "b", "a", "b"],
+        )
+        self.assertEqual(len(labeled), 4)
 
     def test_ansi_lines_are_searched_by_visible_text(self):
         single = pane([AnsiLine("\x1b[31mred\x1b[0m")], "%1", 0, 0, 3, 1)

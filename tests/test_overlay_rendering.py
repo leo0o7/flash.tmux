@@ -21,7 +21,7 @@ class OverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             ["target"],
             "target",
-            [{"row": 0, "column": 0, "label": "s"}],
+            [{"row": 0, "column": 0, "primary": "s"}],
             style=style,
         )
 
@@ -47,9 +47,9 @@ class OverlayRenderingTests(unittest.TestCase):
                 ["target target", "target"],
                 "target",
                 [
-                    {"row": 0, "column": 0, "label": "a"},
-                    {"row": 0, "column": 7, "label": "b"},
-                    {"row": 1, "column": 0, "label": "c"},
+                    {"row": 0, "column": 0, "primary": "a"},
+                    {"row": 0, "column": 7, "primary": "b"},
+                    {"row": 1, "column": 0, "primary": "c"},
                 ],
             ),
             DIM
@@ -80,8 +80,8 @@ class OverlayRenderingTests(unittest.TestCase):
             ["  target  ", "xx target"],
             "target",
             [
-                {"row": 0, "column": 2, "label": "s"},
-                {"row": 1, "column": 3, "label": "d"},
+                {"row": 0, "column": 2, "primary": "s"},
+                {"row": 1, "column": 3, "primary": "d"},
             ],
         ).splitlines()
 
@@ -118,7 +118,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "hello",
-            [{"row": 0, "column": 0, "label": "a"}],
+            [{"row": 0, "column": 0, "primary": "a"}],
         )
 
         self.assertEqual(
@@ -131,7 +131,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "green",
-            [{"row": 0, "column": 0, "label": "s"}],
+            [{"row": 0, "column": 0, "primary": "s"}],
         )
 
         self.assertEqual(
@@ -144,7 +144,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "blue",
-            [{"row": 0, "column": 0, "label": "d"}],
+            [{"row": 0, "column": 0, "primary": "d"}],
         )
 
         self.assertEqual(
@@ -157,7 +157,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "target",
-            [{"row": 0, "column": 3, "label": "s"}],
+            [{"row": 0, "column": 3, "primary": "s"}],
         )
 
         self.assertEqual(
@@ -171,9 +171,9 @@ class StyledOverlayRenderingTests(unittest.TestCase):
             lines,
             "target",
             [
-                {"row": 0, "column": 0, "label": "a"},
-                {"row": 0, "column": 7, "label": "b"},
-                {"row": 1, "column": 0, "label": "c"},
+                {"row": 0, "column": 0, "primary": "a"},
+                {"row": 0, "column": 7, "primary": "b"},
+                {"row": 1, "column": 0, "primary": "c"},
             ],
         )
 
@@ -220,8 +220,8 @@ class StyledOverlayRenderingTests(unittest.TestCase):
             lines,
             "hello",
             [
-                {"row": 0, "column": 0, "label": "a"},
-                {"row": 0, "column": 6, "label": "b"},
+                {"row": 0, "column": 0, "primary": "a"},
+                {"row": 0, "column": 6, "primary": "b"},
             ],
         )
 
@@ -252,7 +252,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "hello",
-            [{"row": 0, "column": 0, "label": "s"}],
+            [{"row": 0, "column": 0, "primary": "s"}],
         )
 
         first, second = rendered.split("\n", 1)
@@ -268,7 +268,7 @@ class StyledOverlayRenderingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "red",
-            [{"row": 0, "column": 0, "label": "a"}],
+            [{"row": 0, "column": 0, "primary": "a"}],
         )
 
         self.assertEqual(
@@ -283,7 +283,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "hello",
-            [{"row": 0, "column": 0, "label": "a"}],
+            [{"row": 0, "column": 0, "primary": "a"}],
             [{"row": 0, "column": 0}],
         )
 
@@ -297,7 +297,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "hello",
-            [{"row": 0, "column": 0, "label": "a"}],
+            [{"row": 0, "column": 0, "primary": "a"}],
             [{"row": 0, "column": 0}],
         )
 
@@ -311,7 +311,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "hello",
-            [{"row": 0, "column": 0, "label": "s"}],
+            [{"row": 0, "column": 0, "primary": "s"}],
             [{"row": 0, "column": 0}],
         )
 
@@ -323,8 +323,8 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
             lines,
             "target",
             [
-                {"row": 0, "column": 0, "label": "a"},
-                {"row": 0, "column": 7, "label": "b"},
+                {"row": 0, "column": 0, "primary": "a"},
+                {"row": 0, "column": 7, "primary": "b"},
             ],
             [
                 {"row": 0, "column": 0},
@@ -390,7 +390,7 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
         rendered = render_overlay(
             lines,
             "first",
-            [{"row": 0, "column": 0, "label": "a"}],
+            [{"row": 0, "column": 0, "primary": "a"}],
             [{"row": 0, "column": 0}],
         )
 
@@ -416,6 +416,84 @@ class DimmingAndMatchStylingTests(unittest.TestCase):
         self.assertIn("\x1b[2m", first)
         self.assertIn("\x1b[2m", second)
         self.assertTrue(second.endswith("\x1b[0m"))
+
+
+class PhasedLabelRenderingTests(unittest.TestCase):
+    def two_key_labels(self):
+        return [
+            {"row": 0, "column": 0, "primary": "a", "secondary": None},
+            {"row": 0, "column": 7, "primary": "a", "secondary": "b"},
+        ]
+
+    def test_primary_state_renders_first_keys(self):
+        rendered = render_overlay(
+            ["target target"],
+            "target",
+            self.two_key_labels(),
+        )
+
+        self.assertIn(label_text("a"), rendered)
+
+    def test_extended_state_renders_second_keys_for_candidates_only(self):
+        rendered = render_overlay(
+            ["target target"],
+            "target",
+            self.two_key_labels(),
+            active_prefix="a",
+        )
+
+        self.assertIn(label_text("b"), rendered)
+        self.assertIn(label_text("a"), rendered)
+
+    def test_extended_state_keeps_one_key_target_visible_for_confirmation(self):
+        rendered = render_overlay(
+            ["target target"],
+            "target",
+            self.two_key_labels(),
+            active_prefix="a",
+        )
+
+        self.assertEqual(rendered.count(label_text("a")), 1)
+
+    def test_other_primaries_keep_first_key_in_extended_state(self):
+        labels = [
+            {"row": 0, "column": 0, "primary": "a", "secondary": None},
+            {"row": 0, "column": 7, "primary": "a", "secondary": "b"},
+            {"row": 1, "column": 0, "primary": "c", "secondary": None},
+        ]
+        rendered = render_overlay(
+            ["target target", "target"],
+            "target",
+            labels,
+            active_prefix="a",
+        )
+
+        self.assertIn(label_text("b"), rendered)
+        self.assertIn(label_text("c"), rendered)
+
+    def test_extended_render_does_not_shift_adjacent_content(self):
+        primary = render_overlay(
+            ["target target"],
+            "target",
+            self.two_key_labels(),
+        )
+        extended = render_overlay(
+            ["target target"],
+            "target",
+            self.two_key_labels(),
+            active_prefix="a",
+        )
+
+        self.assertEqual(
+            len(primary.splitlines()[0]),
+            len(extended.splitlines()[0]),
+        )
+
+    def test_terminal_frame_prompt_shows_extended_prefix_and_confirmation(self):
+        frame = render_terminal_frame("alpha", extended="a")
+
+        self.assertIn(" flash:  [a] Enter=confirm ", frame)
+        self.assertIn(PROMPT, frame)
 
 
 if __name__ == "__main__":

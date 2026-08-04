@@ -22,6 +22,7 @@ class FakeTerminal:
         self.raw_entries = 0
         self.restored = False
         self.outputs = []
+        self.extendeds = []
 
     def enter_raw_mode(self):
         self.raw_entries += 1
@@ -32,8 +33,21 @@ class FakeTerminal:
     def read_key(self):
         return self.keys.pop(0)
 
-    def write(self, text, query=""):
+    def write(self, text, query="", extended=None):
         self.outputs.append(text)
+        self.extendeds.append(extended)
+
+
+def one_key_match(row, column, key):
+    return {
+        "pane_id": None,
+        "row": row,
+        "column": column,
+        "global_row": row,
+        "global_column": column,
+        "primary": key,
+        "secondary": None,
+    }
 
 
 class InputControllerTests(unittest.TestCase):
@@ -96,7 +110,7 @@ class InputControllerTests(unittest.TestCase):
         lines = normalize_visible_lines("alpha\nbeta")
         result = run_input_controller(lines, "sdf", terminal)
 
-        self.assertEqual(result, {"row": 1, "column": 0, "label": "s"})
+        self.assertEqual(result, one_key_match(1, 0, "s"))
         self.assertTrue(terminal.restored)
 
     def test_search_continuation_key_takes_precedence_over_visible_label(self):
@@ -105,7 +119,7 @@ class InputControllerTests(unittest.TestCase):
         lines = normalize_visible_lines("beta\nbravo")
         result = run_input_controller(lines, "se", terminal)
 
-        self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
+        self.assertEqual(result, one_key_match(0, 0, "s"))
         self.assertEqual(
             terminal.outputs[-1],
             MATCHED_BETA + "\n" + DIM + "bravo" + RESET,
@@ -117,7 +131,7 @@ class InputControllerTests(unittest.TestCase):
         lines = normalize_visible_lines("beta")
         result = run_input_controller(lines, "sdf", terminal)
 
-        self.assertEqual(result, {"row": 0, "column": 0, "label": "s"})
+        self.assertEqual(result, one_key_match(0, 0, "s"))
         self.assertEqual(
             terminal.outputs[-1],
             MATCHED_BETA,
@@ -134,6 +148,108 @@ class InputControllerTests(unittest.TestCase):
             terminal.outputs[0],
             DIM + MATCH + label_text("s") + RESET + DIM + "eta" + RESET,
         )
+
+
+class ExtendedInputControllerTests(unittest.TestCase):
+    QUERY_KEYS = ["t", "a", "r", "g", "e", "t"]
+
+    def test_two_key_token_selects_its_target(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "b", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(
+            result,
+            {
+                "pane_id": None,
+                "row": 0,
+                "column": 14,
+                "global_row": 0,
+                "global_column": 14,
+                "primary": "a",
+                "secondary": "b",
+            },
+        )
+
+    def test_shared_prefix_enter_confirms_one_key_target(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "\r", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(result, one_key_match(0, 0, "a"))
+
+    def test_repeated_primary_key_confirms_shared_one_key_target(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "a", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(result, one_key_match(0, 0, "a"))
+
+    def test_extended_backspace_returns_to_primary_without_query_change(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "\x7f", "x", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(
+            terminal.outputs[-1],
+            DIM + "target target target" + RESET,
+        )
+        self.assertIsNone(terminal.extendeds[-1])
+
+    def test_extended_unrelated_printable_returns_to_primary_as_query(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "x", "t", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertIsNone(result)
+        self.assertIsNone(terminal.extendeds[-1])
+
+    def test_extended_escape_and_ctrl_c_cancel(self):
+        for cancel_key in ["\x1b", "\x03"]:
+            with self.subTest(cancel_key=repr(cancel_key)):
+                terminal = FakeTerminal(self.QUERY_KEYS + ["a", cancel_key])
+
+                lines = normalize_visible_lines("target target target")
+                self.assertIsNone(run_input_controller(lines, "ab", terminal))
+                self.assertTrue(terminal.restored)
+
+    def test_extended_eof_cancels(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", ""])
+
+        lines = normalize_visible_lines("target target target")
+        self.assertIsNone(run_input_controller(lines, "ab", terminal))
+
+    def test_extended_arrow_sequences_stay_in_extended_state(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "\x1b[A", "b", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(result["primary"], "a")
+        self.assertEqual(result["secondary"], "b")
+
+    def test_extended_state_is_reported_to_the_prompt(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["a", "\x1b"])
+
+        lines = normalize_visible_lines("target target target")
+        run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(terminal.extendeds[-1], "a")
+
+    def test_dense_single_pane_gets_two_key_selection(self):
+        terminal = FakeTerminal(self.QUERY_KEYS + ["b", "a", "\x1b"])
+
+        lines = normalize_visible_lines("target target target target")
+        result = run_input_controller(lines, "ab", terminal)
+
+        self.assertEqual(result["primary"], "b")
+        self.assertEqual(result["secondary"], "a")
+        self.assertEqual(result["column"], 21)
 
 
 if __name__ == "__main__":

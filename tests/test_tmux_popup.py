@@ -33,7 +33,7 @@ class FakeTerminal:
     def read_key(self):
         return self.keys.pop(0)
 
-    def write(self, text, query=""):
+    def write(self, text, query="", extended=None):
         self.outputs.append(text)
 
 

@@ -157,29 +157,6 @@ def search_visible_lines(lines, query):
     return matches
 
 
-def assign_labels(lines, query, matches, alphabet):
-    labeled_matches = []
-    ordered_matches = sorted(matches, key=lambda item: (item["row"], item["column"]))
-    available_labels = [
-        label
-        for label in alphabet
-        if not label_extends_any_match(lines, query, ordered_matches, label)
-    ]
-    for match in ordered_matches:
-        label = next(iter(available_labels), None)
-        if label is None:
-            break
-        available_labels.remove(label)
-        labeled_matches.append(
-            {"row": match["row"], "column": match["column"], "label": label}
-        )
-    return labeled_matches
-
-
-def label_extends_any_match(lines, query, matches, label):
-    return any(label_extends_match(lines, query, match, label) for match in matches)
-
-
 def label_extends_match(lines, query, match, label):
     row = match["row"]
     column = match["column"] + len(query)
@@ -262,23 +239,36 @@ def label_extends_any_composite_match(panes, query, matches, label):
     return False
 
 
+def two_key_pairs(alphabet):
+    for primary in alphabet:
+        for secondary in alphabet:
+            if secondary != primary:
+                yield (primary, secondary)
+
+
 def assign_composite_labels(panes, query, matches, alphabet):
     labeled_matches = []
-    available_labels = [
+    usable = [
         label
         for label in alphabet
         if not label_extends_any_composite_match(panes, query, matches, label)
     ]
-    for match in matches:
-        label = next(iter(available_labels), None)
-        if label is None:
-            break
-        available_labels.remove(label)
-        labeled_matches.append({**match, "label": label})
+    for index, match in enumerate(matches[: len(usable)]):
+        labeled_matches.append(
+            {**match, "primary": usable[index], "secondary": None}
+        )
+    for match, (primary, secondary) in zip(
+        matches[len(usable) :], two_key_pairs(usable)
+    ):
+        labeled_matches.append(
+            {**match, "primary": primary, "secondary": secondary}
+        )
     return labeled_matches
 
 
-def render_overlay(lines, query, labeled_matches, all_matches=None, style=DEFAULT_STYLE):
+def render_overlay(
+    lines, query, labeled_matches, all_matches=None, style=DEFAULT_STYLE, active_prefix=None
+):
     if all_matches is None:
         all_matches = labeled_matches
 
@@ -299,7 +289,15 @@ def render_overlay(lines, query, labeled_matches, all_matches=None, style=DEFAUL
         labeled_positions = {}
         for m in labeled_matches:
             if m["row"] == row:
-                labeled_positions[m["column"]] = m["label"]
+                if (
+                    active_prefix is not None
+                    and m["primary"] == active_prefix
+                    and m["secondary"] is not None
+                ):
+                    label = m["secondary"]
+                else:
+                    label = m["primary"]
+                labeled_positions[m["column"]] = label
 
         if not query:
             rendered_lines.append(raw)
@@ -357,26 +355,85 @@ def render_overlay(lines, query, labeled_matches, all_matches=None, style=DEFAUL
     return "\n".join(rendered_lines)
 
 
-def render_terminal_frame(text, query="", style=DEFAULT_STYLE):
+def render_terminal_frame(text, query="", style=DEFAULT_STYLE, extended=None):
     lines = text.split("\n")
     body = "\r\n".join(lines)
-    prompt = f"{style.prompt} flash: {query} \x1b[0m\x1b[K"
+    if extended is None:
+        prompt_text = f" flash: {query} "
+    else:
+        prompt_text = f" flash: {query} [{extended}] Enter=confirm "
+    prompt = f"{style.prompt}{prompt_text}\x1b[0m\x1b[K"
     return "\x1b[?25l\x1b[H" + body + f"\x1b[{len(lines)};1H" + prompt + "\x1b[0J" + "\x1b[?25h"
 
 
-def render_input_state(lines, query, alphabet, style=DEFAULT_STYLE):
-    matches = search_visible_lines(lines, query)
-    labeled_matches = assign_labels(lines, query, matches, alphabet)
-    return render_overlay(lines, query, labeled_matches, matches, style), labeled_matches
+def single_pane_model(lines):
+    return [
+        {
+            "pane_id": None,
+            "in_mode": True,
+            "left": 0,
+            "top": 0,
+            "width": max((len(_visible_text(line)) for line in lines), default=0),
+            "height": len(lines),
+            "lines": lines,
+        }
+    ]
 
 
-def run_input_controller(lines, alphabet, terminal, draw_initial=True, style=DEFAULT_STYLE):
+def render_input_state(
+    lines, query, alphabet, style=DEFAULT_STYLE, panes=None, active_prefix=None
+):
+    if panes is None:
+        panes = single_pane_model(lines)
+    matches = search_composite(panes, query)
+    labeled_matches = assign_composite_labels(panes, query, matches, alphabet)
+    return (
+        render_overlay(lines, query, labeled_matches, matches, style, active_prefix),
+        labeled_matches,
+    )
+
+
+def _primary_label_match(labeled_matches, key):
+    for match in labeled_matches:
+        if match["primary"] == key:
+            return match
+    return None
+
+
+def _two_key_match(labeled_matches, prefix, key):
+    for match in labeled_matches:
+        if match["primary"] == prefix and match["secondary"] == key:
+            return match
+    return None
+
+
+def _is_two_key_prefix(labeled_matches, key):
+    return any(
+        match["primary"] == key and match["secondary"] is not None
+        for match in labeled_matches
+    )
+
+
+def run_input_controller(
+    lines,
+    alphabet,
+    terminal,
+    draw_initial=True,
+    style=DEFAULT_STYLE,
+    panes=None,
+):
+    if panes is None:
+        panes = single_pane_model(lines)
     query = ""
     selected_match = None
+    active_prefix = None
+    pending_match = None
 
     terminal.enter_raw_mode()
     try:
-        rendered, labeled_matches = render_input_state(lines, query, alphabet, style)
+        rendered, labeled_matches = render_input_state(
+            lines, query, alphabet, style, panes
+        )
         if draw_initial:
             terminal.write(rendered, query)
 
@@ -387,24 +444,50 @@ def run_input_controller(lines, alphabet, terminal, draw_initial=True, style=DEF
                 break
             if key.startswith("\x1b"):
                 continue
-            if key in ("\r", "\n"):
-                continue
-            if key in ("\x7f", "\b"):
-                query = query[:-1]
-            else:
-                for labeled_match in labeled_matches:
-                    if key == labeled_match["label"]:
-                        selected_match = labeled_match
-                        break
-                if selected_match is not None:
-                    break
+
+            if active_prefix is not None:
+                if key in ("\r", "\n") or key == active_prefix:
+                    if pending_match is not None:
+                        selected_match = pending_match
+                    continue
+                if key in ("\x7f", "\b"):
+                    active_prefix = None
+                    pending_match = None
+                    continue
+                candidate = _two_key_match(labeled_matches, active_prefix, key)
+                if candidate is not None:
+                    selected_match = candidate
+                    continue
                 if len(key) == 1 and key.isprintable():
+                    active_prefix = None
+                    pending_match = None
                     query += key
                 else:
                     continue
+            else:
+                if key in ("\r", "\n"):
+                    continue
+                if key in ("\x7f", "\b"):
+                    query = query[:-1]
+                else:
+                    match = _primary_label_match(labeled_matches, key)
+                    if match is not None:
+                        if match["secondary"] is None and not _is_two_key_prefix(
+                            labeled_matches, key
+                        ):
+                            selected_match = match
+                        else:
+                            active_prefix = key
+                            pending_match = match if match["secondary"] is None else None
+                    elif len(key) == 1 and key.isprintable():
+                        query += key
+                    else:
+                        continue
 
-            rendered, labeled_matches = render_input_state(lines, query, alphabet, style)
-            terminal.write(rendered, query)
+            rendered, labeled_matches = render_input_state(
+                lines, query, alphabet, style, panes, active_prefix
+            )
+            terminal.write(rendered, query, active_prefix)
     finally:
         terminal.restore()
 
@@ -768,8 +851,8 @@ class Terminal:
                 key += self.input_stream.read(2)
         return key
 
-    def write(self, text, query=""):
-        self.output_stream.write(render_terminal_frame(text, query, self.style))
+    def write(self, text, query="", extended=None):
+        self.output_stream.write(render_terminal_frame(text, query, self.style, extended))
         self.output_stream.flush()
 
 
