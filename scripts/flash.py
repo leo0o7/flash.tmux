@@ -373,6 +373,89 @@ def build_pane_geometry_command(pane):
     ]
 
 
+PANE_LIST_FORMAT = (
+    "#{pane_id} #{pane_in_mode} #{pane_left} #{pane_top} "
+    "#{pane_width} #{pane_height} #{window_width} #{window_height}"
+)
+
+
+def build_pane_list_command(window):
+    return ["tmux", "list-panes", "-t", window, "-F", PANE_LIST_FORMAT]
+
+
+def parse_pane_list_output(output):
+    records = []
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) != 8:
+            raise ValueError(f"malformed pane record: {line!r}")
+        try:
+            numbers = [int(part) for part in parts[2:]]
+        except ValueError as error:
+            raise ValueError(f"malformed pane record: {line!r}") from error
+        records.append(
+            {
+                "pane_id": parts[0],
+                "in_mode": parts[1] == "1",
+                "left": numbers[0],
+                "top": numbers[1],
+                "width": numbers[2],
+                "height": numbers[3],
+                "window_width": numbers[4],
+                "window_height": numbers[5],
+            }
+        )
+    if not records:
+        raise ValueError("no panes listed")
+    window_width = records[0]["window_width"]
+    window_height = records[0]["window_height"]
+    for record in records[1:]:
+        if (record["window_width"], record["window_height"]) != (
+            window_width,
+            window_height,
+        ):
+            raise ValueError("inconsistent window dimensions")
+    return records
+
+
+def get_pane_records(window, run_command=subprocess.run):
+    result = run_command(
+        build_pane_list_command(window),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return parse_pane_list_output(result.stdout)
+
+
+def capture_pane_content(record, run_command=subprocess.run):
+    if record["in_mode"]:
+        text = capture_visible_viewport(record["pane_id"], run_command)
+    else:
+        result = run_command(
+            ["tmux", "capture-pane", "-p", "-e", "-t", record["pane_id"]],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        text = result.stdout
+    lines = text.splitlines()
+    if len(lines) < record["height"]:
+        lines.extend([""] * (record["height"] - len(lines)))
+    return lines
+
+
+def capture_panes(records, run_command=subprocess.run):
+    return [
+        {**record, "lines": capture_pane_content(record, run_command)}
+        for record in records
+    ]
+
+
+def build_pane_capture_model(window, run_command=subprocess.run):
+    return capture_panes(get_pane_records(window, run_command), run_command)
+
+
 def get_pane_geometry(pane, run_command=subprocess.run):
     result = run_command(
         build_pane_geometry_command(pane),
