@@ -21,7 +21,6 @@ from scripts.flash import (
     get_copy_mode_viewport,
     land_selection,
     launch_multipane_popup,
-    popup_bottom_edge,
     render_canvas_text,
     run_multipane_popup,
     run_popup,
@@ -107,8 +106,10 @@ class TmuxPopupTests(unittest.TestCase):
 
         self.assertEqual(command[:5], ["tmux", "display-popup", "-t", "%1", "-B"])
         self.assertIn("-E", command)
-        self.assertIn("1", command)
-        self.assertIn("26", command)
+        x_index = command.index("-x")
+        self.assertEqual(command[x_index + 1], "1")
+        y_index = command.index("-y")
+        self.assertEqual(command[y_index + 1], "2")
         self.assertIn("80", command)
         self.assertIn("24", command)
         self.assertIn("printf %s", command[-1])
@@ -116,7 +117,7 @@ class TmuxPopupTests(unittest.TestCase):
         self.assertIn("--capture-file '/tmp/flash capture'", command[-1])
         self.assertIn("--initial-frame-rendered", command[-1])
 
-    def test_popup_y_position_uses_bottom_edge_not_top(self):
+    def test_popup_y_position_uses_pane_top_not_bottom_edge(self):
         command = build_popup_command(
             "%1",
             "/plugin/scripts/flash.py",
@@ -126,10 +127,10 @@ class TmuxPopupTests(unittest.TestCase):
         )
 
         y_index = command.index("-y")
-        self.assertEqual(command[y_index + 1], "24")
-        self.assertNotIn("13", command[y_index : y_index + 2])
+        self.assertEqual(command[y_index + 1], "13")
+        self.assertNotIn("24", command[y_index : y_index + 2])
 
-    def test_popup_y_position_top_pane_still_covers_pane(self):
+    def test_popup_y_position_top_pane_starts_at_screen_top(self):
         command = build_popup_command(
             "%1",
             "/plugin/scripts/flash.py",
@@ -139,11 +140,7 @@ class TmuxPopupTests(unittest.TestCase):
         )
 
         y_index = command.index("-y")
-        self.assertEqual(command[y_index + 1], "11")
-
-    def test_popup_bottom_edge_adds_height_to_top(self):
-        self.assertEqual(popup_bottom_edge({"top": "13", "height": "11"}), "24")
-        self.assertEqual(popup_bottom_edge({"top": "0", "height": "24"}), "24")
+        self.assertEqual(command[y_index + 1], "0")
 
     def test_popup_command_passes_style_options_to_subprocess(self):
         command = build_popup_command(
@@ -336,7 +333,7 @@ class MultipanePopupCommandTests(unittest.TestCase):
             "/tmp/composite", "/tmp/meta", 100, 40,
         )
 
-        self.assertEqual(command[6:14], ["-x", "0", "-y", "40", "-w", "100", "-h", "40"])
+        self.assertEqual(command[6:14], ["-x", "0", "-y", "0", "-w", "100", "-h", "40"])
 
     def test_multipane_popup_passes_style_options(self):
         command = build_multipane_popup_command(

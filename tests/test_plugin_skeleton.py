@@ -181,7 +181,7 @@ class PluginSkeletonTests(unittest.TestCase):
 
         self.assertEqual(returncode, 0)
         popup = next(command for command, _ in calls if command[0:2] == ["tmux", "display-popup"])
-        self.assertEqual(popup[2:14], ["-t", "%0", "-B", "-E", "-x", "0", "-y", "40", "-w", "100", "-h", "40"])
+        self.assertEqual(popup[2:14], ["-t", "%0", "-B", "-E", "-x", "0", "-y", "0", "-w", "100", "-h", "40"])
         self.assertIn("--composite-file", popup[-1])
         self.assertIn("--metadata-file", popup[-1])
 
