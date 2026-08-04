@@ -997,8 +997,10 @@ def run_multipane_popup(
     panes = []
     for record in metadata["panes"]:
         pane_lines = [
-            slice_visible(
-                lines[row], record["left"], record["left"] + record["width"]
+            AnsiLine(
+                slice_visible(
+                    lines[row], record["left"], record["left"] + record["width"]
+                )
             )
             for row in range(record["top"], record["top"] + record["height"])
         ]

@@ -635,6 +635,82 @@ class MultipaneLandingTests(unittest.TestCase):
         )
 
 
+    def test_multipane_popup_lands_styled_target_at_visible_column(self):
+        calls = []
+        panes = [
+            {
+                "pane_id": "%0",
+                "in_mode": True,
+                "left": 0,
+                "top": 0,
+                "width": 50,
+                "height": 40,
+                "lines": [f"source row {i}".ljust(50) for i in range(40)],
+            },
+            {
+                "pane_id": "%1",
+                "in_mode": False,
+                "left": 51,
+                "top": 0,
+                "width": 49,
+                "height": 40,
+                "lines": [
+                    f"\x1b[1m\x1b[31mprefix-{i} \x1b[32mother row {i}s\x1b[0m".ljust(49)
+                    for i in range(40)
+                ],
+            },
+        ]
+        composite_path, metadata_path = self.write_custom_files(panes)
+        terminal = FakeTerminal(
+            list("other row 1s") + ["s"]
+        )
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        try:
+            run_multipane_popup(
+                composite_path, metadata_path, "%0", "sdf", terminal,
+                fake_run, draw_initial=False,
+            )
+        finally:
+            os.unlink(composite_path)
+            os.unlink(metadata_path)
+
+        self.assertEqual(
+            calls[:3],
+            [
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "copy-mode", "-t", "%1"],
+            ],
+        )
+        self.assertIn(
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "1", "cursor-down"],
+            calls,
+        )
+        self.assertIn(
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "9", "cursor-right"],
+            calls,
+        )
+        self.assertNotIn(
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "17", "cursor-right"],
+            calls,
+        )
+
+    def write_custom_files(self, panes):
+        with tempfile.NamedTemporaryFile("w", delete=False) as composite_file:
+            composite_file.write(render_canvas_text(panes, 100, 40))
+            composite_path = composite_file.name
+        with tempfile.NamedTemporaryFile("w", delete=False) as metadata_file:
+            metadata_file.write(json.dumps(compose_metadata(panes, "%0", 100, 40)))
+            metadata_path = metadata_file.name
+        return composite_path, metadata_path
+
+
 class SocketTargetingTests(unittest.TestCase):
     def setUp(self):
         self.previous_socket = flash_module.SOCKET
