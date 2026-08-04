@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
+import scripts.flash as flash_module
 from scripts.flash import (
     build_capture_visible_viewport_command,
     build_copy_cursor_position_command,
@@ -12,6 +13,7 @@ from scripts.flash import (
     build_move_copy_mode_cursor_row_command,
     build_multipane_popup_command,
     build_pane_geometry_command,
+    build_pane_list_command,
     build_popup_command,
     build_zoom_flag_command,
     compose_canvas,
@@ -228,13 +230,13 @@ class TmuxPopupTests(unittest.TestCase):
             build_move_copy_mode_cursor_row_command(
                 "%1", {"row": 0, "column": 0}, {"row": 0, "column": 0}
             ),
-            ["tmux"],
+            [],
         )
         self.assertEqual(
             build_move_copy_mode_cursor_column_command(
                 "%1", {"row": 0, "column": 0}, {"row": 0, "column": 0}
             ),
-            ["tmux"],
+            [],
         )
 
     def test_popup_selection_moves_real_copy_mode_cursor(self):
@@ -630,6 +632,130 @@ class MultipaneLandingTests(unittest.TestCase):
         self.assertIn(
             ["tmux", "send-keys", "-t", "%1", "-X", "-N", "1", "cursor-down"],
             calls,
+        )
+
+
+class SocketTargetingTests(unittest.TestCase):
+    def setUp(self):
+        self.previous_socket = flash_module.SOCKET
+        flash_module.SOCKET = "/private/tmp/tmux-501/probe"
+
+    def tearDown(self):
+        flash_module.SOCKET = self.previous_socket
+
+    def test_pane_list_command_targets_socket(self):
+        self.assertEqual(
+            build_pane_list_command("@0"),
+            [
+                "tmux",
+                "-S",
+                "/private/tmp/tmux-501/probe",
+                "list-panes",
+                "-t",
+                "@0",
+                "-F",
+                flash_module.PANE_LIST_FORMAT,
+            ],
+        )
+
+    def test_capture_command_targets_socket(self):
+        self.assertEqual(
+            build_capture_visible_viewport_command("%0", {"height": 20, "scroll_position": 3}),
+            [
+                "tmux",
+                "-S",
+                "/private/tmp/tmux-501/probe",
+                "capture-pane",
+                "-p",
+                "-e",
+                "-S",
+                "-3",
+                "-E",
+                "16",
+                "-t",
+                "%0",
+            ],
+        )
+
+    def test_move_cursor_command_targets_socket(self):
+        self.assertEqual(
+            build_move_copy_mode_cursor_row_command(
+                "%1", {"row": 2, "column": 3}, {"row": 4, "column": 1}
+            ),
+            [
+                "tmux",
+                "-S",
+                "/private/tmp/tmux-501/probe",
+                "send-keys",
+                "-t",
+                "%1",
+                "-X",
+                "-N",
+                "2",
+                "cursor-up",
+            ],
+        )
+
+    def test_zoom_flag_command_targets_socket(self):
+        self.assertEqual(
+            build_zoom_flag_command("@0"),
+            [
+                "tmux",
+                "-S",
+                "/private/tmp/tmux-501/probe",
+                "display-message",
+                "-p",
+                "-t",
+                "@0",
+                "#{window_zoomed_flag}",
+            ],
+        )
+
+    def test_multipane_popup_command_targets_socket(self):
+        command = build_multipane_popup_command(
+            "%0", "/path/flash.py", "asdf", "/tmp/comp", "/tmp/meta", 80, 23
+        )
+        self.assertEqual(command[:4], ["tmux", "-S", "/private/tmp/tmux-501/probe", "display-popup"])
+        self.assertIn("--socket", command[-1])
+        self.assertIn("/private/tmp/tmux-501/probe", command[-1])
+
+    def test_land_selection_targets_socket(self):
+        panes = [
+            {
+                "pane_id": "%0",
+                "in_mode": True,
+                "left": 0,
+                "top": 0,
+                "width": 40,
+                "height": 23,
+            },
+            {
+                "pane_id": "%1",
+                "in_mode": False,
+                "left": 41,
+                "top": 0,
+                "width": 39,
+                "height": 23,
+            },
+        ]
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command[-1] == "#{copy_cursor_y} #{copy_cursor_x}":
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        land_selection(
+            {"pane_id": "%1", "row": 2, "column": 3}, panes, "%0", fake_run
+        )
+        self.assertEqual(
+            calls[:3],
+            [
+                ["tmux", "-S", "/private/tmp/tmux-501/probe", "send-keys", "-t", "%0", "-X", "cancel"],
+                ["tmux", "-S", "/private/tmp/tmux-501/probe", "select-pane", "-t", "%1"],
+                ["tmux", "-S", "/private/tmp/tmux-501/probe", "copy-mode", "-t", "%1"],
+            ],
         )
 
 

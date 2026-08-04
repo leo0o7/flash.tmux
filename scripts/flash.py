@@ -78,6 +78,14 @@ def _parse_hex_color(value):
 
 DEFAULT_STYLE = StyleConfig()
 
+SOCKET = None
+
+
+def build_tmux_command(*command):
+    if SOCKET is None:
+        return ["tmux", *command]
+    return ["tmux", "-S", SOCKET, *command]
+
 
 class AnsiLine:
     def __init__(self, raw):
@@ -495,7 +503,7 @@ def run_input_controller(
 
 
 def build_capture_visible_viewport_command(pane, viewport=None, styled=True):
-    command = ["tmux", "capture-pane", "-p"]
+    command = build_tmux_command("capture-pane", "-p")
     if styled:
         command.append("-e")
     if viewport is not None and viewport["scroll_position"] > 0:
@@ -507,14 +515,13 @@ def build_capture_visible_viewport_command(pane, viewport=None, styled=True):
 
 
 def build_copy_mode_viewport_command(pane):
-    return [
-        "tmux",
+    return build_tmux_command(
         "display-message",
         "-p",
         "-t",
         pane,
         "#{pane_height} #{scroll_position}",
-    ]
+    )
 
 
 def get_copy_mode_viewport(pane, run_command=subprocess.run):
@@ -531,14 +538,13 @@ def get_copy_mode_viewport(pane, run_command=subprocess.run):
 
 
 def build_pane_geometry_command(pane):
-    return [
-        "tmux",
+    return build_tmux_command(
         "display-message",
         "-p",
         "-t",
         pane,
         "#{pane_left} #{pane_top} #{pane_width} #{pane_height}",
-    ]
+    )
 
 
 PANE_LIST_FORMAT = (
@@ -548,7 +554,7 @@ PANE_LIST_FORMAT = (
 
 
 def build_pane_list_command(window):
-    return ["tmux", "list-panes", "-t", window, "-F", PANE_LIST_FORMAT]
+    return build_tmux_command("list-panes", "-t", window, "-F", PANE_LIST_FORMAT)
 
 
 def parse_pane_list_output(output):
@@ -601,7 +607,7 @@ def capture_pane_content(record, run_command=subprocess.run):
         text = capture_visible_viewport(record["pane_id"], run_command)
     else:
         result = run_command(
-            ["tmux", "capture-pane", "-p", "-e", "-t", record["pane_id"]],
+            build_tmux_command("capture-pane", "-p", "-e", "-t", record["pane_id"]),
             check=True,
             capture_output=True,
             text=True,
@@ -647,14 +653,13 @@ def capture_visible_viewport(pane, run_command=subprocess.run):
 
 
 def build_copy_cursor_position_command(pane):
-    return [
-        "tmux",
+    return build_tmux_command(
         "display-message",
         "-p",
         "-t",
         pane,
         "#{copy_cursor_y} #{copy_cursor_x}",
-    ]
+    )
 
 
 def get_copy_cursor_position(pane, run_command=subprocess.run):
@@ -670,9 +675,8 @@ def get_copy_cursor_position(pane, run_command=subprocess.run):
 
 def build_move_copy_mode_cursor_axis_command(pane, delta, backward_command, forward_command):
     if delta == 0:
-        return ["tmux"]
-    return [
-        "tmux",
+        return []
+    return build_tmux_command(
         "send-keys",
         "-t",
         pane,
@@ -680,7 +684,7 @@ def build_move_copy_mode_cursor_axis_command(pane, delta, backward_command, forw
         "-N",
         str(abs(delta)),
         forward_command if delta > 0 else backward_command,
-    ]
+    )
 
 
 def build_move_copy_mode_cursor_row_command(pane, match, current_position):
@@ -731,6 +735,9 @@ def build_popup_command(
             ";",
             "python3",
             shlex.quote(script_path),
+        ]
+        + (["--socket", shlex.quote(SOCKET)] if SOCKET is not None else [])
+        + [
             "--popup",
             "--pane",
             shlex.quote(pane),
@@ -759,8 +766,7 @@ def build_popup_command(
             shlex.quote(capture_file),
         ]
     )
-    return [
-        "tmux",
+    return build_tmux_command(
         "display-popup",
         "-t",
         pane,
@@ -775,7 +781,7 @@ def build_popup_command(
         "-h",
         geometry["height"],
         popup_script,
-    ]
+    )
 
 
 def launch_popup(
@@ -869,6 +875,9 @@ def build_multipane_popup_command(
             ";",
             "python3",
             shlex.quote(script_path),
+        ]
+        + (["--socket", shlex.quote(SOCKET)] if SOCKET is not None else [])
+        + [
             "--popup",
             "--pane",
             shlex.quote(source_pane),
@@ -900,8 +909,7 @@ def build_multipane_popup_command(
             shlex.quote(metadata_file),
         ]
     )
-    return [
-        "tmux",
+    return build_tmux_command(
         "display-popup",
         "-t",
         source_pane,
@@ -916,7 +924,7 @@ def build_multipane_popup_command(
         "-h",
         str(window_height),
         popup_script,
-    ]
+    )
 
 
 def launch_multipane_popup(
@@ -1013,15 +1021,17 @@ def land_selection(selected_match, panes, source_pane, run_command=subprocess.ru
     if pane_id is None or pane_id == source_pane:
         move_copy_mode_cursor(source_pane, local_match, run_command)
         return
-    run_command(["tmux", "send-keys", "-t", source_pane, "-X", "cancel"], check=True)
-    run_command(["tmux", "select-pane", "-t", pane_id], check=True)
+    run_command(build_tmux_command("send-keys", "-t", source_pane, "-X", "cancel"), check=True)
+    run_command(build_tmux_command("select-pane", "-t", pane_id), check=True)
     if not target["in_mode"]:
-        run_command(["tmux", "copy-mode", "-t", pane_id], check=True)
+        run_command(build_tmux_command("copy-mode", "-t", pane_id), check=True)
     move_copy_mode_cursor(pane_id, local_match, run_command)
 
 
 def build_zoom_flag_command(window):
-    return ["tmux", "display-message", "-p", "-t", window, "#{window_zoomed_flag}"]
+    return build_tmux_command(
+        "display-message", "-p", "-t", window, "#{window_zoomed_flag}"
+    )
 
 
 def get_zoom_flag(window, run_command=subprocess.run):
@@ -1070,6 +1080,7 @@ def parse_args(argv):
     parser.add_argument("--popup", action="store_true")
     parser.add_argument("--pane", required=True)
     parser.add_argument("--window")
+    parser.add_argument("--socket")
     parser.add_argument("--labels", required=True)
     parser.add_argument("--pane-in-mode")
     parser.add_argument("--capture-file")
@@ -1092,7 +1103,9 @@ def parse_args(argv):
 
 
 def main(argv=None, run_command=subprocess.run):
+    global SOCKET
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    SOCKET = args.socket
     try:
         style = StyleConfig(
             label_bg=args.label_bg,
