@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
+# Multipane geometry invariants (probed against tmux 3.7b):
+# - pane_left/pane_top are 0-based content origins; the 1-cell tmux border
+#   gap between panes is not part of any pane rectangle.
+# - window_width/window_height describe the window client area; the status
+#   line is excluded regardless of status-position.
+# - copy_cursor_x/copy_cursor_y are viewport-relative and empty when the pane
+#   is not in copy mode.
+# - plain capture-pane output differs from an explicit -S/-E viewport range
+#   for a pane scrolled in copy mode; per-pane viewport math must be kept.
+# - a zoomed pane reports full-window geometry, and select-pane silently
+#   unzooms; zoom is therefore rejected up front via window_zoomed_flag.
 import argparse
+import json
 import os
 import select
 import shlex
