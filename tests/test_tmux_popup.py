@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -9,10 +10,18 @@ from scripts.flash import (
     build_copy_mode_viewport_command,
     build_move_copy_mode_cursor_column_command,
     build_move_copy_mode_cursor_row_command,
+    build_multipane_popup_command,
     build_pane_geometry_command,
     build_popup_command,
+    build_zoom_flag_command,
+    compose_canvas,
+    compose_metadata,
     get_copy_mode_viewport,
+    land_selection,
+    launch_multipane_popup,
     popup_bottom_edge,
+    render_canvas_text,
+    run_multipane_popup,
     run_popup,
     StyleConfig,
 )
@@ -304,6 +313,324 @@ class TmuxPopupTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", delete=False) as capture_file:
             capture_file.write(text)
             return capture_file.name
+
+
+class MultipanePopupCommandTests(unittest.TestCase):
+    def test_multipane_popup_command_passes_both_files_and_cleans_up(self):
+        command = build_multipane_popup_command(
+            "%0", "/plugin/scripts/flash.py", "asdf",
+            "/tmp/composite", "/tmp/meta", 100, 40,
+        )
+
+        self.assertEqual(command[:5], ["tmux", "display-popup", "-t", "%0", "-B"])
+        self.assertIn("--composite-file /tmp/composite", command[-1])
+        self.assertIn("--metadata-file /tmp/meta", command[-1])
+        self.assertIn("rm -f /tmp/composite /tmp/meta", command[-1])
+        self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
+
+    def test_multipane_popup_uses_full_window_coordinates(self):
+        command = build_multipane_popup_command(
+            "%0", "/plugin/scripts/flash.py", "asdf",
+            "/tmp/composite", "/tmp/meta", 100, 40,
+        )
+
+        self.assertEqual(command[6:14], ["-x", "0", "-y", "40", "-w", "100", "-h", "40"])
+
+    def test_multipane_popup_passes_style_options(self):
+        command = build_multipane_popup_command(
+            "%0", "/plugin/scripts/flash.py", "asdf",
+            "/tmp/composite", "/tmp/meta", 100, 40,
+            style=StyleConfig(label_bg="#112233"),
+        )
+
+        self.assertIn("--label-bg '#112233'", command[-1])
+
+    def test_launch_multipane_popup_cleans_files_on_launch_failure(self):
+        def failing_run(command, **kwargs):
+            raise RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            launch_multipane_popup(
+                "%0", "/plugin/scripts/flash.py", "asdf",
+                [self.sample_panes()[0]], 100, 40,
+                run_command=failing_run,
+            )
+
+    def sample_panes(self):
+        return [
+            {
+                "pane_id": "%0",
+                "in_mode": True,
+                "left": 0,
+                "top": 0,
+                "width": 50,
+                "height": 40,
+                "lines": [f"source row {i}".ljust(50) for i in range(40)],
+            },
+            {
+                "pane_id": "%1",
+                "in_mode": False,
+                "left": 51,
+                "top": 0,
+                "width": 49,
+                "height": 40,
+                "lines": [f"other row {i}".ljust(49) for i in range(40)],
+            },
+        ]
+
+    def write_composite_and_metadata(self, panes, source_pane="%0", window_width=100, window_height=40):
+        with tempfile.NamedTemporaryFile("w", delete=False) as composite_file:
+            composite_file.write(render_canvas_text(panes, window_width, window_height))
+            composite_path = composite_file.name
+        with tempfile.NamedTemporaryFile("w", delete=False) as metadata_file:
+            metadata_file.write(
+                json.dumps(compose_metadata(panes, source_pane, window_width, window_height))
+            )
+            metadata_path = metadata_file.name
+        return composite_path, metadata_path
+
+    def test_launch_multipane_popup_writes_both_files(self):
+        seen = {}
+
+        def recording_run(command, **kwargs):
+            seen["command"] = command
+            return SimpleNamespace(stdout="")
+
+        launch_multipane_popup(
+            "%0", "/plugin/scripts/flash.py", "asdf",
+            self.sample_panes(), 100, 40,
+            run_command=recording_run,
+        )
+
+        self.assertIn("--composite-file", seen["command"][-1])
+        self.assertIn("--metadata-file", seen["command"][-1])
+
+    def test_zoom_flag_command_reads_window_zoom_state(self):
+        command = build_zoom_flag_command("@0")
+
+        self.assertEqual(
+            command,
+            ["tmux", "display-message", "-p", "-t", "@0", "#{window_zoomed_flag}"],
+        )
+
+
+class MultipaneLandingTests(unittest.TestCase):
+    def setUp(self):
+        self.panes = [
+            {
+                "pane_id": "%0",
+                "in_mode": True,
+                "left": 0,
+                "top": 0,
+                "width": 50,
+                "height": 40,
+                "lines": [],
+            },
+            {
+                "pane_id": "%1",
+                "in_mode": False,
+                "left": 51,
+                "top": 0,
+                "width": 49,
+                "height": 40,
+                "lines": [],
+            },
+        ]
+
+    def test_cancellation_issues_no_tmux_commands(self):
+        calls = []
+        terminal = FakeTerminal(["\x1b"])
+        composite_path, metadata_path = self.write_files()
+
+        try:
+            run_multipane_popup(
+                composite_path, metadata_path, "%0", "sdf", terminal,
+                lambda command, **kwargs: calls.append((command, kwargs)),
+            )
+        finally:
+            os.unlink(composite_path)
+            os.unlink(metadata_path)
+
+        self.assertEqual(calls, [])
+
+    def write_files(self):
+        panes = self.sample_panes()
+        with tempfile.NamedTemporaryFile("w", delete=False) as composite_file:
+            composite_file.write(render_canvas_text(panes, 100, 40))
+            composite_path = composite_file.name
+        with tempfile.NamedTemporaryFile("w", delete=False) as metadata_file:
+            metadata_file.write(json.dumps(compose_metadata(panes, "%0", 100, 40)))
+            metadata_path = metadata_file.name
+        return composite_path, metadata_path
+
+    def sample_panes(self):
+        return [
+            {
+                "pane_id": "%0",
+                "in_mode": True,
+                "left": 0,
+                "top": 0,
+                "width": 50,
+                "height": 40,
+                "lines": [f"source row {i}".ljust(50) for i in range(40)],
+            },
+            {
+                "pane_id": "%1",
+                "in_mode": False,
+                "left": 51,
+                "top": 0,
+                "width": 49,
+                "height": 40,
+                "lines": [f"other row {i}".ljust(49) for i in range(40)],
+            },
+        ]
+
+    def test_same_pane_selection_only_moves_cursor(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%0"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        land_selection(
+            {"pane_id": "%0", "row": 2, "column": 3},
+            self.panes,
+            "%0",
+            fake_run,
+        )
+
+        commands = [" ".join(command) for command in calls]
+        self.assertFalse(any("cancel" in command for command in commands))
+        self.assertFalse(any("select-pane" in command for command in commands))
+        self.assertFalse(any("copy-mode" in command for command in commands))
+        self.assertTrue(any("cursor-down" in command for command in commands))
+
+    def test_cross_pane_selection_cancels_selects_and_enters_copy_mode(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        land_selection(
+            {"pane_id": "%1", "row": 2, "column": 3},
+            self.panes,
+            "%0",
+            fake_run,
+        )
+
+        self.assertEqual(
+            calls[:3],
+            [
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "copy-mode", "-t", "%1"],
+            ],
+        )
+
+    def test_cross_pane_selection_moves_destination_cursor_with_local_coordinates(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        land_selection(
+            {"pane_id": "%1", "row": 2, "column": 3, "global_row": 2, "global_column": 54},
+            self.panes,
+            "%0",
+            fake_run,
+        )
+
+        self.assertEqual(
+            calls[4],
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "2", "cursor-down"],
+        )
+        self.assertEqual(
+            calls[6],
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "3", "cursor-right"],
+        )
+
+    def test_already_copy_mode_target_skips_redundant_copy_mode_call(self):
+        calls = []
+        panes = [
+            {**self.panes[0]},
+            {**self.panes[1], "in_mode": True},
+        ]
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        land_selection(
+            {"pane_id": "%1", "row": 0, "column": 0},
+            panes,
+            "%0",
+            fake_run,
+        )
+
+        self.assertNotIn(["tmux", "copy-mode", "-t", "%1"], calls)
+
+    def test_disappeared_target_fails_visibly(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return SimpleNamespace(stdout="")
+
+        with self.assertRaises(RuntimeError):
+            land_selection(
+                {"pane_id": "%9", "row": 0, "column": 0},
+                self.panes,
+                "%0",
+                fake_run,
+            )
+
+        self.assertEqual(calls, [])
+
+    def test_multipane_popup_lands_cross_pane_selection(self):
+        calls = []
+        panes = self.sample_panes()
+        composite_path, metadata_path = self.write_files()
+        terminal = FakeTerminal(
+            ["o", "t", "h", "e", "r", " ", "r", "o", "w", " ", "1", "s", "\r", "\x1b"]
+        )
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout="0 0\n")
+            return SimpleNamespace(stdout="")
+
+        try:
+            run_multipane_popup(
+                composite_path, metadata_path, "%0", "sdf", terminal,
+                fake_run, draw_initial=False,
+            )
+        finally:
+            os.unlink(composite_path)
+            os.unlink(metadata_path)
+
+        self.assertEqual(
+            calls[:3],
+            [
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "copy-mode", "-t", "%1"],
+            ],
+        )
+        self.assertIn(
+            ["tmux", "send-keys", "-t", "%1", "-X", "-N", "1", "cursor-down"],
+            calls,
+        )
 
 
 if __name__ == "__main__":

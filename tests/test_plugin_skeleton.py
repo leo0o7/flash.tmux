@@ -100,11 +100,15 @@ class PluginSkeletonTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append((command, kwargs))
+            if command[:2] == ["tmux", "list-panes"]:
+                return SimpleNamespace(stdout="%0 1 0 0 80 24 80 24\n")
             if command[:2] == ["tmux", "capture-pane"]:
                 return SimpleNamespace(stdout="visible pane\n")
             if command[:2] == ["tmux", "display-message"]:
                 if command[-1] == "#{pane_height} #{scroll_position}":
                     return SimpleNamespace(stdout="24 0\n")
+                if command[-1] == "#{window_zoomed_flag}":
+                    return SimpleNamespace(stdout="0\n")
                 return SimpleNamespace(stdout="0 1 80 24\n")
             return SimpleNamespace(stdout="")
 
@@ -112,6 +116,8 @@ class PluginSkeletonTests(unittest.TestCase):
             [
                 "--pane",
                 "%1",
+                "--window",
+                "@0",
                 "--labels",
                 "asdf",
                 "--pane-in-mode",
@@ -121,10 +127,63 @@ class PluginSkeletonTests(unittest.TestCase):
         )
 
         self.assertEqual(returncode, 0)
-        self.assertEqual(calls[0][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
-        self.assertEqual(calls[1][0], ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
+        self.assertEqual(calls[0][0][:4], ["tmux", "list-panes", "-t", "@0"])
+        self.assertEqual(
+            calls[1][0], ["tmux", "display-message", "-p", "-t", "@0", "#{window_zoomed_flag}"]
+        )
         self.assertEqual(calls[2][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
-        self.assertEqual(calls[3][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
+        self.assertEqual(calls[3][0], ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
+        self.assertEqual(calls[4][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
+        self.assertEqual(calls[5][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
+
+    def test_python_entrypoint_rejects_zoomed_window_without_popup(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[:2] == ["tmux", "list-panes"]:
+                return SimpleNamespace(
+                    stdout="%0 1 0 0 50 40 100 40\n%1 0 51 0 40 49 100 40\n"
+                )
+            if command[-1] == "#{window_zoomed_flag}":
+                return SimpleNamespace(stdout="1\n")
+            return SimpleNamespace(stdout="")
+
+        returncode = main(
+            ["--pane", "%0", "--window", "@0", "--labels", "asdf", "--pane-in-mode", "1"],
+            run_command=fake_run,
+        )
+
+        self.assertEqual(returncode, 0)
+        self.assertFalse(any("display-popup" in command for command, _ in calls))
+
+    def test_python_entrypoint_launches_full_window_popup_for_multiple_panes(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[:2] == ["tmux", "list-panes"]:
+                return SimpleNamespace(
+                    stdout="%0 1 0 0 50 40 100 40\n%1 0 51 0 49 40 100 40\n"
+                )
+            if command[-1] == "#{window_zoomed_flag}":
+                return SimpleNamespace(stdout="0\n")
+            if command[-1] == "#{pane_height} #{scroll_position}":
+                return SimpleNamespace(stdout="40 0\n")
+            if command[:2] == ["tmux", "capture-pane"]:
+                return SimpleNamespace(stdout="content\n")
+            return SimpleNamespace(stdout="")
+
+        returncode = main(
+            ["--pane", "%0", "--window", "@0", "--labels", "asdf", "--pane-in-mode", "1"],
+            run_command=fake_run,
+        )
+
+        self.assertEqual(returncode, 0)
+        popup = next(command for command, _ in calls if command[0:2] == ["tmux", "display-popup"])
+        self.assertEqual(popup[2:14], ["-t", "%0", "-B", "-E", "-x", "0", "-y", "40", "-w", "100", "-h", "40"])
+        self.assertIn("--composite-file", popup[-1])
+        self.assertIn("--metadata-file", popup[-1])
 
 
 class PaneCaptureModelTests(unittest.TestCase):

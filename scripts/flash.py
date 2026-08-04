@@ -825,6 +825,215 @@ def run_popup(
         move_copy_mode_cursor(pane, selected_match, run_command)
 
 
+def compose_metadata(panes, source_pane, window_width, window_height):
+    return {
+        "source_pane": source_pane,
+        "window_width": window_width,
+        "window_height": window_height,
+        "panes": [
+            {
+                "pane_id": pane["pane_id"],
+                "in_mode": pane["in_mode"],
+                "left": pane["left"],
+                "top": pane["top"],
+                "width": pane["width"],
+                "height": pane["height"],
+            }
+            for pane in panes
+        ],
+    }
+
+
+def slice_visible(line, start, end):
+    if isinstance(line, AnsiLine):
+        return line.render()[line.visible_to_raw(start) : line.visible_to_raw(end)]
+    return line[start:end]
+
+
+def build_multipane_popup_command(
+    source_pane,
+    script_path,
+    labels,
+    composite_file,
+    metadata_file,
+    window_width,
+    window_height,
+    initial_frame="",
+    style=DEFAULT_STYLE,
+):
+    popup_script = " ".join(
+        [
+            "printf",
+            "%s",
+            shlex.quote(initial_frame),
+            ";",
+            "python3",
+            shlex.quote(script_path),
+            "--popup",
+            "--pane",
+            shlex.quote(source_pane),
+            "--labels",
+            shlex.quote(labels),
+            "--composite-file",
+            shlex.quote(composite_file),
+            "--metadata-file",
+            shlex.quote(metadata_file),
+            "--label-bg",
+            shlex.quote(style.label_bg),
+            "--label-fg",
+            shlex.quote(style.label_fg),
+            "--match-fg",
+            shlex.quote(style.match_fg),
+            "--match-bg",
+            shlex.quote(style.match_bg),
+            "--prompt-bg",
+            shlex.quote(style.prompt_bg),
+            "--prompt-fg",
+            shlex.quote(style.prompt_fg),
+            "--backdrop-style",
+            shlex.quote(style.backdrop_style),
+            "--initial-frame-rendered",
+            ";",
+            "rm",
+            "-f",
+            shlex.quote(composite_file),
+            shlex.quote(metadata_file),
+        ]
+    )
+    return [
+        "tmux",
+        "display-popup",
+        "-t",
+        source_pane,
+        "-B",
+        "-E",
+        "-x",
+        "0",
+        "-y",
+        str(window_height),
+        "-w",
+        str(window_width),
+        "-h",
+        str(window_height),
+        popup_script,
+    ]
+
+
+def launch_multipane_popup(
+    source_pane,
+    script_path,
+    labels,
+    panes,
+    window_width,
+    window_height,
+    style=DEFAULT_STYLE,
+    run_command=subprocess.run,
+):
+    composite_file = None
+    metadata_file = None
+    try:
+        canvas = compose_canvas(panes, window_width, window_height)
+        with tempfile.NamedTemporaryFile(
+            "w", prefix="flash-tmux-", delete=False
+        ) as temporary_file:
+            composite_file = temporary_file.name
+            temporary_file.write(render_canvas_text(panes, window_width, window_height))
+        with tempfile.NamedTemporaryFile(
+            "w", prefix="flash-tmux-", delete=False
+        ) as temporary_file:
+            metadata_file = temporary_file.name
+            temporary_file.write(
+                json.dumps(compose_metadata(panes, source_pane, window_width, window_height))
+            )
+
+        initial_text, _ = render_input_state(canvas, "", labels, style, panes)
+        initial_frame = render_terminal_frame(initial_text, style=style)
+        run_command(
+            build_multipane_popup_command(
+                source_pane,
+                script_path,
+                labels,
+                composite_file,
+                metadata_file,
+                window_width,
+                window_height,
+                initial_frame,
+                style,
+            ),
+            check=True,
+        )
+    except Exception:
+        for path in (composite_file, metadata_file):
+            if path is not None:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+        raise
+
+
+def run_multipane_popup(
+    composite_file_path,
+    metadata_file_path,
+    source_pane,
+    labels,
+    terminal,
+    run_command=subprocess.run,
+    draw_initial=True,
+    style=DEFAULT_STYLE,
+):
+    with open(composite_file_path, encoding="utf-8") as composite_file:
+        lines = normalize_visible_lines(composite_file.read())
+    with open(metadata_file_path, encoding="utf-8") as metadata_file:
+        metadata = json.load(metadata_file)
+    panes = []
+    for record in metadata["panes"]:
+        pane_lines = [
+            slice_visible(
+                lines[row], record["left"], record["left"] + record["width"]
+            )
+            for row in range(record["top"], record["top"] + record["height"])
+        ]
+        panes.append({**record, "lines": pane_lines})
+    selected_match = run_input_controller(
+        lines, labels, terminal, draw_initial=draw_initial, style=style, panes=panes
+    )
+    if selected_match is not None:
+        land_selection(selected_match, panes, source_pane, run_command)
+
+
+def land_selection(selected_match, panes, source_pane, run_command=subprocess.run):
+    pane_id = selected_match["pane_id"]
+    target = _pane_by_id(panes, pane_id)
+    if target is None:
+        raise RuntimeError(
+            f"flash.tmux: target pane {pane_id!r} disappeared while flashing"
+        )
+    local_match = {"row": selected_match["row"], "column": selected_match["column"]}
+    if pane_id is None or pane_id == source_pane:
+        move_copy_mode_cursor(source_pane, local_match, run_command)
+        return
+    run_command(["tmux", "send-keys", "-t", source_pane, "-X", "cancel"], check=True)
+    run_command(["tmux", "select-pane", "-t", pane_id], check=True)
+    if not target["in_mode"]:
+        run_command(["tmux", "copy-mode", "-t", pane_id], check=True)
+    move_copy_mode_cursor(pane_id, local_match, run_command)
+
+
+def build_zoom_flag_command(window):
+    return ["tmux", "display-message", "-p", "-t", window, "#{window_zoomed_flag}"]
+
+
+def get_zoom_flag(window, run_command=subprocess.run):
+    result = run_command(
+        build_zoom_flag_command(window),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip() == "1"
+
+
 class Terminal:
     def __init__(self, input_stream, output_stream, style=DEFAULT_STYLE):
         self.input_stream = input_stream
@@ -860,9 +1069,12 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
     parser.add_argument("--popup", action="store_true")
     parser.add_argument("--pane", required=True)
+    parser.add_argument("--window")
     parser.add_argument("--labels", required=True)
     parser.add_argument("--pane-in-mode")
     parser.add_argument("--capture-file")
+    parser.add_argument("--composite-file")
+    parser.add_argument("--metadata-file")
     parser.add_argument("--initial-frame-rendered", action="store_true")
     parser.add_argument("--label-bg", default=DEFAULT_LABEL_BG)
     parser.add_argument("--label-fg", default=DEFAULT_LABEL_FG)
@@ -873,7 +1085,10 @@ def parse_args(argv):
     parser.add_argument(
         "--backdrop-style", choices=("dim", "none"), default=DEFAULT_BACKDROP_STYLE
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if bool(args.composite_file) != bool(args.metadata_file):
+        parser.error("--composite-file and --metadata-file must be used together")
+    return args
 
 
 def main(argv=None, run_command=subprocess.run):
@@ -893,27 +1108,60 @@ def main(argv=None, run_command=subprocess.run):
         return 2
 
     if args.popup:
-        run_popup(
-            args.capture_file,
-            args.pane,
-            args.labels,
-            Terminal(sys.stdin, sys.stdout, style),
-            run_command,
-            not args.initial_frame_rendered,
-            style,
-        )
+        if args.composite_file is not None:
+            run_multipane_popup(
+                args.composite_file,
+                args.metadata_file,
+                args.pane,
+                args.labels,
+                Terminal(sys.stdin, sys.stdout, style),
+                run_command,
+                not args.initial_frame_rendered,
+                style,
+            )
+        else:
+            run_popup(
+                args.capture_file,
+                args.pane,
+                args.labels,
+                Terminal(sys.stdin, sys.stdout, style),
+                run_command,
+                not args.initial_frame_rendered,
+                style,
+            )
         return 0
 
     if args.pane_in_mode != "1":
         print("flash.tmux: not in copy-mode; no-op", file=sys.stderr)
         return 0
 
-    captured_text = capture_visible_viewport(args.pane, run_command)
-    launch_popup(
+    records = get_pane_records(args.window, run_command)
+    if get_zoom_flag(args.window, run_command):
+        print(
+            "flash.tmux: zoomed windows are unsupported; unzoom before flashing",
+            file=sys.stderr,
+        )
+        return 0
+    if len(records) == 1:
+        captured_text = capture_visible_viewport(args.pane, run_command)
+        launch_popup(
+            args.pane,
+            os.path.abspath(__file__),
+            args.labels,
+            captured_text,
+            style,
+            run_command,
+        )
+        return 0
+
+    panes = capture_panes(records, run_command)
+    launch_multipane_popup(
         args.pane,
         os.path.abspath(__file__),
         args.labels,
-        captured_text,
+        panes,
+        records[0]["window_width"],
+        records[0]["window_height"],
         style,
         run_command,
     )
