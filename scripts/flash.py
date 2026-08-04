@@ -193,6 +193,91 @@ def label_extends_match(lines, query, match, label):
     return next_character.lower() == label.lower()
 
 
+def compose_canvas(panes, window_width, window_height):
+    rows = []
+    for y in range(window_height):
+        pieces = []
+        column = 0
+        for pane in panes:
+            if not (pane["top"] <= y < pane["top"] + pane["height"]):
+                continue
+            if pane["left"] > column:
+                pieces.append(" " * (pane["left"] - column))
+                column = pane["left"]
+            local_row = y - pane["top"]
+            raw = pane["lines"][local_row] if local_row < len(pane["lines"]) else ""
+            line = AnsiLine(raw)
+            segment_length = min(pane["width"], len(line.visible_text))
+            if segment_length > 0:
+                segment = (
+                    line.render()[: line.visible_to_raw(segment_length - 1) + 1]
+                    + "\x1b[0m"
+                )
+                pieces.append(segment)
+                column += segment_length
+            else:
+                pieces.append(" " * pane["width"])
+                column += pane["width"]
+        if column < window_width:
+            pieces.append(" " * (window_width - column))
+        rows.append(AnsiLine("".join(pieces)))
+    return rows
+
+
+def render_canvas_text(panes, window_width, window_height):
+    return "\n".join(row.render() for row in compose_canvas(panes, window_width, window_height))
+
+
+def search_composite(panes, query):
+    matches = []
+    for pane in panes:
+        for match in search_visible_lines(pane["lines"], query):
+            matches.append(
+                {
+                    "pane_id": pane["pane_id"],
+                    "row": match["row"],
+                    "column": match["column"],
+                    "global_row": pane["top"] + match["row"],
+                    "global_column": pane["left"] + match["column"],
+                }
+            )
+    matches.sort(key=lambda item: (item["global_row"], item["global_column"]))
+    return matches
+
+
+def _pane_by_id(panes, pane_id):
+    for pane in panes:
+        if pane["pane_id"] == pane_id:
+            return pane
+    return None
+
+
+def label_extends_any_composite_match(panes, query, matches, label):
+    for match in matches:
+        pane = _pane_by_id(panes, match["pane_id"])
+        if pane is None:
+            continue
+        if label_extends_match(pane["lines"], query, match, label):
+            return True
+    return False
+
+
+def assign_composite_labels(panes, query, matches, alphabet):
+    labeled_matches = []
+    available_labels = [
+        label
+        for label in alphabet
+        if not label_extends_any_composite_match(panes, query, matches, label)
+    ]
+    for match in matches:
+        label = next(iter(available_labels), None)
+        if label is None:
+            break
+        available_labels.remove(label)
+        labeled_matches.append({**match, "label": label})
+    return labeled_matches
+
+
 def render_overlay(lines, query, labeled_matches, all_matches=None, style=DEFAULT_STYLE):
     if all_matches is None:
         all_matches = labeled_matches
