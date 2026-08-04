@@ -12,6 +12,7 @@ from scripts.flash import (
     build_pane_geometry_command,
     build_popup_command,
     get_copy_mode_viewport,
+    popup_bottom_edge,
     run_popup,
     StyleConfig,
 )
@@ -96,13 +97,42 @@ class TmuxPopupTests(unittest.TestCase):
         self.assertEqual(command[:5], ["tmux", "display-popup", "-t", "%1", "-B"])
         self.assertIn("-E", command)
         self.assertIn("1", command)
-        self.assertIn("2", command)
+        self.assertIn("26", command)
         self.assertIn("80", command)
         self.assertIn("24", command)
         self.assertIn("printf %s", command[-1])
         self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
         self.assertIn("--capture-file '/tmp/flash capture'", command[-1])
         self.assertIn("--initial-frame-rendered", command[-1])
+
+    def test_popup_y_position_uses_bottom_edge_not_top(self):
+        command = build_popup_command(
+            "%1",
+            "/plugin/scripts/flash.py",
+            "asdf",
+            "/tmp/capture",
+            {"left": "1", "top": "13", "width": "80", "height": "11"},
+        )
+
+        y_index = command.index("-y")
+        self.assertEqual(command[y_index + 1], "24")
+        self.assertNotIn("13", command[y_index : y_index + 2])
+
+    def test_popup_y_position_top_pane_still_covers_pane(self):
+        command = build_popup_command(
+            "%1",
+            "/plugin/scripts/flash.py",
+            "asdf",
+            "/tmp/capture",
+            {"left": "0", "top": "0", "width": "80", "height": "11"},
+        )
+
+        y_index = command.index("-y")
+        self.assertEqual(command[y_index + 1], "11")
+
+    def test_popup_bottom_edge_adds_height_to_top(self):
+        self.assertEqual(popup_bottom_edge({"top": "13", "height": "11"}), "24")
+        self.assertEqual(popup_bottom_edge({"top": "0", "height": "24"}), "24")
 
     def test_popup_command_passes_style_options_to_subprocess(self):
         command = build_popup_command(

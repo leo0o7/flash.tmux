@@ -453,6 +453,10 @@ def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
     )
 
 
+def popup_bottom_edge(geometry):
+    return str(int(geometry["top"]) + int(geometry["height"]))
+
+
 def build_popup_command(
     pane, script_path, labels, capture_file, geometry, initial_frame="", style=DEFAULT_STYLE
 ):
@@ -502,7 +506,7 @@ def build_popup_command(
         "-x",
         geometry["left"],
         "-y",
-        geometry["top"],
+        popup_bottom_edge(geometry),
         "-w",
         geometry["width"],
         "-h",
