@@ -290,13 +290,14 @@ def render_overlay(
         match_starts = set()
         match_ends = set()
         for m in all_matches:
-            if m["row"] == row:
-                match_starts.add(m["column"])
-                match_ends.add(m["column"] + len(query))
+            if m.get("global_row", m["row"]) == row:
+                global_column = m.get("global_column", m["column"])
+                match_starts.add(global_column)
+                match_ends.add(global_column + len(query))
 
         labeled_positions = {}
         for m in labeled_matches:
-            if m["row"] == row:
+            if m.get("global_row", m["row"]) == row:
                 if (
                     active_prefix is not None
                     and m["primary"] == active_prefix
@@ -305,7 +306,7 @@ def render_overlay(
                     label = m["secondary"]
                 else:
                     label = m["primary"]
-                labeled_positions[m["column"]] = label
+                labeled_positions[m.get("global_column", m["column"])] = label
 
         if not query:
             rendered_lines.append(raw)

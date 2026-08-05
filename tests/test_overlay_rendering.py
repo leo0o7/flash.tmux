@@ -75,6 +75,63 @@ class OverlayRenderingTests(unittest.TestCase):
             + RESET,
         )
 
+    def test_overlays_label_at_global_column_of_offset_pane(self):
+        line = " " * 62 + "target"
+        self.assertEqual(
+            render_overlay(
+                ["", line],
+                "target",
+                [
+                    {
+                        "row": 1,
+                        "column": 2,
+                        "global_row": 1,
+                        "global_column": 62,
+                        "primary": "a",
+                    }
+                ],
+            ),
+            DIM
+            + RESET
+            + "\n"
+            + DIM
+            + " " * 62
+            + MATCH
+            + label_text("a")
+            + "arget"
+            + RESET
+            + DIM
+            + RESET,
+        )
+
+    def test_highlights_match_at_global_column_without_label(self):
+        line = " " * 62 + "target"
+        self.assertEqual(
+            render_overlay(
+                ["", line],
+                "target",
+                [],
+                all_matches=[
+                    {
+                        "row": 1,
+                        "column": 2,
+                        "global_row": 1,
+                        "global_column": 62,
+                    }
+                ],
+            ),
+            DIM
+            + RESET
+            + "\n"
+            + DIM
+            + " " * 62
+            + MATCH
+            + "target"
+            + RESET
+            + DIM
+            + RESET,
+        )
+
     def test_preserves_line_grid_when_overlaying_labels(self):
         rendered_lines = render_overlay(
             ["  target  ", "xx target"],
