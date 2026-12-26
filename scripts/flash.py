@@ -20,6 +20,7 @@ import sys
 import tempfile
 import termios
 import tty
+import unicodedata
 
 
 DEFAULT_LABEL_BG = "#eb6b64"
@@ -694,10 +695,47 @@ def build_move_copy_mode_cursor_row_command(pane, match, current_position):
     )
 
 
-def build_move_copy_mode_cursor_column_command(pane, match, current_position):
+def cursor_steps(text, column, cursor_x):
+    # Search indexes code points, copy_cursor_x counts cells, and tmux moves
+    # one displayed character per key. Compare positions in that last unit.
+    if text.isascii():
+        return column - cursor_x
+
+    cell = 0
+    steps = 0
+    joined = False
+    regional = False
+    for index, char in enumerate(text):
+        if char == "\u200d":
+            joined = True
+            continue
+        if unicodedata.category(char) in ("Mn", "Me") or "\U0001f3fb" <= char <= "\U0001f3ff":
+            continue
+        flag = "\U0001f1e6" <= char <= "\U0001f1ff"
+        if joined or (flag and regional):
+            joined = regional = False
+            continue
+        regional = flag
+        if index >= column and cell >= cursor_x:
+            break
+        if index < column:
+            steps += 1
+        if cell < cursor_x:
+            steps -= 1
+        wide = flag or unicodedata.east_asian_width(char) in ("W", "F")
+        if text.startswith("\ufe0f", index + 1):
+            wide = True
+        cell += 2 if wide else 1
+    else:
+        # Captures may omit trailing spaces under the cursor.
+        steps += max(0, column - len(text)) - max(0, cursor_x - cell)
+    return steps
+
+
+def build_move_copy_mode_cursor_column_command(pane, match, current_position, text=""):
     return build_move_copy_mode_cursor_axis_command(
         pane,
-        match["column"] - current_position["column"],
+        cursor_steps(text, match["column"], current_position["column"]),
         "cursor-left",
         "cursor-right",
     )
@@ -708,7 +746,7 @@ def run_tmux_command_if_needed(command, run_command=subprocess.run):
         run_command(command, check=True)
 
 
-def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
+def move_copy_mode_cursor(pane, match, line, run_command=subprocess.run):
     current_position = get_copy_cursor_position(pane, run_command)
     run_tmux_command_if_needed(
         build_move_copy_mode_cursor_row_command(pane, match, current_position),
@@ -716,7 +754,9 @@ def move_copy_mode_cursor(pane, match, run_command=subprocess.run):
     )
     current_position = get_copy_cursor_position(pane, run_command)
     run_tmux_command_if_needed(
-        build_move_copy_mode_cursor_column_command(pane, match, current_position),
+        build_move_copy_mode_cursor_column_command(
+            pane, match, current_position, _visible_text(line)
+        ),
         run_command,
     )
 
@@ -825,7 +865,8 @@ def run_popup(
         lines = normalize_visible_lines(capture_file.read())
     selected_match = run_input_controller(lines, labels, terminal, draw_initial, style)
     if selected_match is not None:
-        move_copy_mode_cursor(pane, selected_match, run_command)
+        line = lines[selected_match["row"]]
+        move_copy_mode_cursor(pane, selected_match, line, run_command)
 
 
 def compose_metadata(panes, source_pane, window_width, window_height):
@@ -1017,14 +1058,15 @@ def land_selection(selected_match, panes, source_pane, run_command=subprocess.ru
             f"flash.tmux: target pane {pane_id!r} disappeared while flashing"
         )
     local_match = {"row": selected_match["row"], "column": selected_match["column"]}
+    line = target["lines"][local_match["row"]]
     if pane_id is None or pane_id == source_pane:
-        move_copy_mode_cursor(source_pane, local_match, run_command)
+        move_copy_mode_cursor(source_pane, local_match, line, run_command)
         return
     run_command(build_tmux_command("send-keys", "-t", source_pane, "-X", "cancel"), check=True)
     run_command(build_tmux_command("select-pane", "-t", pane_id), check=True)
     if not target["in_mode"]:
         run_command(build_tmux_command("copy-mode", "-t", pane_id), check=True)
-    move_copy_mode_cursor(pane_id, local_match, run_command)
+    move_copy_mode_cursor(pane_id, local_match, line, run_command)
 
 
 def build_zoom_flag_command(window):

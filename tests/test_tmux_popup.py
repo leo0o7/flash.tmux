@@ -18,6 +18,7 @@ from scripts.flash import (
     build_zoom_flag_command,
     compose_canvas,
     compose_metadata,
+    cursor_steps,
     get_copy_mode_viewport,
     land_selection,
     launch_multipane_popup,
@@ -290,6 +291,34 @@ class TmuxPopupTests(unittest.TestCase):
             ],
         )
 
+    def test_cursor_steps_compare_character_positions_in_both_directions(self):
+        for prefix, cells, moves in [
+            ("東京", 4, 2), ("🚀", 2, 1), ("e\u0301", 1, 1),
+            ("👩‍💻", 2, 1), ("❤️", 2, 1), ("🇮🇹", 2, 1), ("👍🏽", 2, 1),
+            ("❯", 1, 1), ("\ue0a0", 1, 1),
+        ]:
+            with self.subTest(prefix=prefix):
+                text = prefix + " sushi"
+                target = len(prefix) + 1
+                self.assertEqual(cursor_steps(text, target, 0), moves + 1)
+                self.assertEqual(cursor_steps(text, target, cells + 1), 0)
+                self.assertEqual(cursor_steps(text, target, cells + 5), -4)
+                self.assertEqual(cursor_steps(text, 0, cells + 1), -moves - 1)
+
+    def test_popup_moves_left_from_end_of_styled_wide_line(self):
+        calls = []
+        capture = self.write_capture_file("\x1b[32m東京\x1b[0m sushi")
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return SimpleNamespace(stdout="0 9\n")
+
+        try:
+            run_popup(capture, "%1", "ad", FakeTerminal(list("sushia")), fake_run)
+        finally:
+            os.unlink(capture)
+        self.assertEqual(calls[-1][-2:], ["4", "cursor-left"])
+
     def test_popup_cancellation_does_not_move_cursor(self):
         calls = []
         capture_file = self.write_capture_file("alpha\nbeta")
@@ -423,7 +452,7 @@ class MultipaneLandingTests(unittest.TestCase):
                 "top": 0,
                 "width": 50,
                 "height": 40,
-                "lines": [],
+                "lines": ["sample"] * 40,
             },
             {
                 "pane_id": "%1",
@@ -432,7 +461,7 @@ class MultipaneLandingTests(unittest.TestCase):
                 "top": 0,
                 "width": 49,
                 "height": 40,
-                "lines": [],
+                "lines": ["sample"] * 40,
             },
         ]
 
@@ -555,6 +584,20 @@ class MultipaneLandingTests(unittest.TestCase):
             calls[6],
             ["tmux", "send-keys", "-t", "%1", "-X", "-N", "3", "cursor-right"],
         )
+
+    def test_cross_pane_landing_uses_destination_text_after_vertical_move(self):
+        calls = []
+        self.panes[1]["lines"][2] = flash_module.AnsiLine("cafe\u0301 latte")
+        positions = iter(["0 9", "2 0"])
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if command == build_copy_cursor_position_command("%1"):
+                return SimpleNamespace(stdout=next(positions))
+            return SimpleNamespace(stdout="")
+
+        land_selection({"pane_id": "%1", "row": 2, "column": 6}, self.panes, "%0", fake_run)
+        self.assertEqual(calls[-1][-2:], ["5", "cursor-right"])
 
     def test_already_copy_mode_target_skips_redundant_copy_mode_call(self):
         calls = []
@@ -808,6 +851,7 @@ class SocketTargetingTests(unittest.TestCase):
                 "left": 41,
                 "top": 0,
                 "width": 39,
+                "lines": ["sample"] * 23,
                 "height": 23,
             },
         ]
