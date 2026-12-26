@@ -212,7 +212,14 @@ def search_visible_lines(lines, query):
     for row, line in enumerate(lines):
         haystack = _visible_text(line)
         if not case_sensitive:
-            haystack = haystack.lower()
+            lowered = haystack.lower()
+            if len(lowered) != len(haystack):
+                # Lowercasing e.g. İ adds a combining mark. Match on the
+                # original line so offsets still refer to the captured text.
+                pattern = re.compile("(?=" + re.escape(query) + ")", re.IGNORECASE)
+                matches.extend({"row": row, "column": m.start()} for m in pattern.finditer(haystack))
+                continue
+            haystack = lowered
         column = haystack.find(needle)
         while column != -1:
             matches.append({"row": row, "column": column})
@@ -773,7 +780,7 @@ def popup_command(pane, script_path, labels, geometry, files, style):
     args = ["python3", script_path]
     if SOCKET is not None:
         args.extend(["--socket", SOCKET])
-    args.extend(["--popup", "--pane", pane, "--labels", labels, *files])
+    args.extend(["--popup", "--pane", pane, "--labels=" + labels, *files])
     for name in ("label_bg", "label_fg", "match_fg", "match_bg",
                  "prompt_bg", "prompt_fg", "backdrop_style"):
         args.extend(["--" + name.replace("_", "-"), getattr(style, name)])
@@ -968,7 +975,7 @@ class Terminal:
 
     def enter_raw_mode(self):
         self.original_attributes = termios.tcgetattr(self.input_stream.fileno())
-        tty.setraw(self.input_stream.fileno())
+        tty.setraw(self.input_stream.fileno(), termios.TCSANOW)
 
     def restore(self):
         if self.original_attributes is not None:

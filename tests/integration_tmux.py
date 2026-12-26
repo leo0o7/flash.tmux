@@ -113,6 +113,19 @@ class TmuxIntegrationTests(unittest.TestCase):
         self.finish(b"anchora")
         self.assertEqual(self.cursor(), "%0 1 0 0")
 
+    def test_unicode_from_both_directions(self):
+        self.start("東京 sushi\n🚀 orbit\ne\u0301 latte")
+        for direction in ("start-of-line", "end-of-line"):
+            for row, (word, x) in enumerate([(b"sushi", 5), (b"orbit", 3), (b"latte", 2)]):
+                with self.subTest(word=word, direction=direction):
+                    self.tmux("send-keys", "-X", "history-top")
+                    if row:
+                        self.tmux("send-keys", "-X", "-N", str(row), "cursor-down")
+                    self.tmux("send-keys", "-X", direction)
+                    self.open_flash()
+                    self.finish(word + b"a")
+                    self.assertEqual(self.cursor(), f"%0 1 {row} {x}")
+
     def test_disappearing_pane_preserves_source(self):
         self.start("source", "needle")
         # Pane resize itself clamps a cursor just beyond the line end.
@@ -140,6 +153,12 @@ class TmuxIntegrationTests(unittest.TestCase):
         self.open_flash()
         self.finish(b"needlea")
         self.assertEqual(self.cursor(), "%1 1 0 0")
+
+    def test_quoted_label_alphabet(self):
+        self.start("anchor", labels="-'a;")
+        self.open_flash()
+        self.finish(b"anchor-")
+        self.assertEqual(self.cursor(), "%0 1 0 0")
 
     def test_scroll_and_last_row(self):
         self.start("\n".join(f"line{i:02d}" for i in range(60)))

@@ -37,18 +37,14 @@ class PluginSkeletonTests(unittest.TestCase):
         self.assertIn('bind-key -T copy-mode "$flash_key"', entrypoint)
         self.assertIn("python3", entrypoint)
         self.assertIn("scripts/flash.py", entrypoint)
-        self.assertIn("--pane '#{pane_id}'", entrypoint)
-        self.assertIn("--window '#{window_id}'", entrypoint)
-        self.assertEqual(entrypoint.count("--window '#{window_id}'"), 2)
-        self.assertIn("--labels '#{@flash-labels}'", entrypoint)
-        self.assertIn("--label-bg '#{@flash-label-bg}'", entrypoint)
-        self.assertIn("--label-fg '#{@flash-label-fg}'", entrypoint)
-        self.assertIn("--match-fg '#{@flash-match-fg}'", entrypoint)
-        self.assertIn("--match-bg '#{@flash-match-bg}'", entrypoint)
-        self.assertIn("--prompt-bg '#{@flash-prompt-bg}'", entrypoint)
-        self.assertIn("--prompt-fg '#{@flash-prompt-fg}'", entrypoint)
-        self.assertIn("--backdrop-style '#{@flash-backdrop-style}'", entrypoint)
-        self.assertIn("--pane-in-mode '#{pane_in_mode}'", entrypoint)
+        self.assertIn("--pane=#{q:pane_id}", entrypoint)
+        self.assertIn("--window=#{q:window_id}", entrypoint)
+        self.assertIn("--socket=#{q:socket_path}", entrypoint)
+        self.assertIn("--pane-in-mode=#{q:pane_in_mode}", entrypoint)
+        for option in ("labels", "label-bg", "label-fg", "match-bg", "match-fg",
+                       "prompt-bg", "prompt-fg", "backdrop-style"):
+            self.assertIn("--" + option + "=#{q:@flash-" + option + "}", entrypoint)
+        self.assertEqual(entrypoint.count('run-shell -b "$flash_command"'), 2)
         self.assertNotIn("uv", entrypoint)
 
     def test_python_entrypoint_noops_outside_copy_mode(self):

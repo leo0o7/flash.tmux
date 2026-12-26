@@ -11,6 +11,9 @@ class ViewportSearchTests(unittest.TestCase):
             ["  alpha  ", " beta "],
         )
 
+    def test_lowercase_expansion_does_not_shift_following_match(self):
+        self.assertEqual(search_visible_lines(["İ target"], "target"), [{"row": 0, "column": 2}])
+
     def test_empty_query_returns_no_matches(self):
         self.assertEqual(search_visible_lines(["alpha"], ""), [])
 
