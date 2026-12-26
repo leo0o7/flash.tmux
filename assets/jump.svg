@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="196" viewBox="0 0 720 196" role="img" aria-labelledby="title description">
+  <title id="title">Jump to port 3000 in another tmux pane</title>
+  <desc id="description">In copy-mode, press s, type 3000, then press a. The copy cursor jumps from the git prompt on the left to the port number on the right.</desc>
+  <style>
+    text { font: 16px 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; fill: #d3dae4 }
+    .cmd { fill: #62c6c3; font-weight: bold }
+    .dim { fill: #929eaf }
+    .gold { fill: #ffd166 }
+    .ink { fill: #1d1f21; font-weight: bold }
+    .initial, .landed, .empty { opacity: 0 }
+    @media (prefers-reduced-motion: no-preference) {
+      .initial { animation: originCursor 6s step-end infinite }
+      .empty { animation: empty 6s step-end infinite }
+      .query { animation: query 6s step-end infinite }
+      .landed { animation: landed 6s step-end infinite }
+      .screen { animation: screen 6s step-end infinite }
+    }
+    @keyframes originCursor { 0% { opacity: 1 } 19% { opacity: 0 } }
+    @keyframes empty { 0% { opacity: 0 } 19% { opacity: 1 } 32% { opacity: 0 } }
+    @keyframes query { 0% { opacity: 0 } 32% { opacity: 1 } 66% { opacity: 0 } }
+    @keyframes landed { 0% { opacity: 0 } 66% { opacity: 1 } }
+    @keyframes screen { 0% { opacity: 1 } 32% { opacity: .48 } 66% { opacity: 1 } }
+  </style>
+  <rect width="720" height="196" rx="12" fill="#171c24"/>
+  <path d="M350 0v148M0 148h720" stroke="#394350"/>
+  <g class="screen">
+    <text x="22" y="33"><tspan class="cmd">❯</tspan> git status --short</text>
+    <text x="32" y="60"><tspan class="gold">M</tspan> src/server.ts</text>
+    <text x="32" y="84"><tspan class="gold">M</tspan> src/routes.ts</text>
+    <text x="22" y="109" class="cmd">❯</text>
+    <text x="372" y="33"><tspan class="cmd">❯</tspan> npm run dev</text>
+    <text x="372" y="60" class="dim">ready in 128 ms</text>
+    <text x="372" y="92">http://localhost:</text>
+    <text x="536" y="92">3000</text>
+  </g>
+  <g class="initial">
+    <rect x="42" y="93" width="10" height="20" fill="#8bd6b1"/>
+    <text x="22" y="178" class="dim">copy-mode</text>
+  </g>
+  <g class="empty">
+    <rect x="18" y="119" width="88" height="21" fill="#eb6b64"/>
+    <text x="26" y="135" class="ink">flash:</text>
+    <text x="22" y="178">s</text>
+  </g>
+  <g class="query">
+    <rect x="536" y="76" width="10" height="20" fill="#eb6b64"/>
+    <text x="536" y="92" class="ink">a</text>
+    <rect x="546" y="76" width="31" height="20" fill="#171c24"/>
+    <text x="546" y="92" class="gold">000</text>
+    <rect x="18" y="119" width="124" height="21" fill="#eb6b64"/>
+    <text x="26" y="135" class="ink">flash: 3000</text>
+    <text x="22" y="178"><tspan class="dim">s →</tspan><tspan dx="10">3000</tspan></text>
+  </g>
+  <g class="landed">
+    <rect x="536" y="76" width="10" height="20" fill="#8bd6b1"/>
+    <text x="536" y="92" class="ink">3</text>
+    <text x="22" y="178"><tspan class="dim">s → 3000 →</tspan><tspan dx="10">a</tspan></text>
+  </g>
+  <text x="697" y="178" text-anchor="end" class="dim">tmux</text>
+</svg>

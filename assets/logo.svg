@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="74" viewBox="0 0 220 74" role="img" aria-labelledby="name">
+  <title id="name">flash.tmux</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M48 21h16M100 21h16M160 21h16" stroke="#8b949e" stroke-width="2"/>
+    <rect x="14" y="9" width="24" height="24" rx="6" stroke="#2aa3b5" stroke-width="2.5"/>
+    <path d="M30 16.5h-5.8a2.4 2.4 0 0 0 0 4.8h3.6a2.4 2.4 0 0 1 0 4.8H22" stroke="#2aa3b5" stroke-width="2.7"/>
+    <path transform="translate(2)" d="M83 8 72 22h7l-3 12 12-15h-8z" fill="#e1a624" stroke="#e1a624" stroke-width="2.2"/>
+    <rect x="126" y="9" width="24" height="24" rx="5" fill="#eb6b64"/>
+    <path transform="translate(6)" d="M128 17q8-3.5 8 3v6m0-5.5h-5q-3.5 0-3.5 3t3.5 3q3 0 5-2" stroke="#1d1f21" stroke-width="2.5"/>
+    <path transform="translate(4)" d="M181 11h5q4 0 4 4v12q0 4-4 4h-5m18-20h-5q-4 0-4 4m0 12q0 4 4 4h5m-14-10h10" stroke="#3fb950" stroke-width="3"/>
+  </g>
+  <text x="110" y="63" text-anchor="middle" fill="#808b96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="21" font-weight="700">flash.tmux</text>
+</svg>
