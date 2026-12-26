@@ -34,10 +34,10 @@ Then reload and install with TPM's prefix + `I` binding.
 
 ### Manual Installation
 
-Clone the repo somewhere local and source `flash.tmux` from your tmux config:
+Clone the repository and run the plugin from your tmux config:
 
 ```tmux
-source-file /path/to/flash.tmux/flash.tmux
+run-shell /path/to/flash.tmux/flash.tmux
 ```
 
 Reload tmux config after changing it.
@@ -46,7 +46,7 @@ Reload tmux config after changing it.
 
 The plugin already sets defaults, so configuration is optional.
 
-Set options before sourcing the plugin, or before the TPM plugin line.
+Set options before running the plugin, or before the TPM plugin line.
 
 `@flash-key` controls the key used inside copy-mode. The default is `s`:
 

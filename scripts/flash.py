@@ -761,95 +761,43 @@ def move_copy_mode_cursor(pane, match, line, run_command=subprocess.run):
     )
 
 
-def build_popup_command(
-    pane, script_path, labels, capture_file, geometry, initial_frame="", style=DEFAULT_STYLE
-):
-    popup_script = " ".join(
-        [
-            "printf",
-            "%s",
-            shlex.quote(initial_frame),
-            ";",
-            "python3",
-            shlex.quote(script_path),
-        ]
-        + (["--socket", shlex.quote(SOCKET)] if SOCKET is not None else [])
-        + [
-            "--popup",
-            "--pane",
-            shlex.quote(pane),
-            "--labels",
-            shlex.quote(labels),
-            "--capture-file",
-            shlex.quote(capture_file),
-            "--label-bg",
-            shlex.quote(style.label_bg),
-            "--label-fg",
-            shlex.quote(style.label_fg),
-            "--match-fg",
-            shlex.quote(style.match_fg),
-            "--match-bg",
-            shlex.quote(style.match_bg),
-            "--prompt-bg",
-            shlex.quote(style.prompt_bg),
-            "--prompt-fg",
-            shlex.quote(style.prompt_fg),
-            "--backdrop-style",
-            shlex.quote(style.backdrop_style),
-            "--initial-frame-rendered",
-            ";",
-            "rm",
-            "-f",
-            shlex.quote(capture_file),
-        ]
-    )
+def popup_command(pane, script_path, labels, geometry, files, style):
+    # Only paths and configuration belong in argv. Pane text can contain secrets.
+    args = ["python3", script_path]
+    if SOCKET is not None:
+        args.extend(["--socket", SOCKET])
+    args.extend(["--popup", "--pane", pane, "--labels", labels, *files])
+    for name in ("label_bg", "label_fg", "match_fg", "match_bg",
+                 "prompt_bg", "prompt_fg", "backdrop_style"):
+        args.extend(["--" + name.replace("_", "-"), getattr(style, name)])
     return build_tmux_command(
-        "display-popup",
-        "-t",
-        pane,
-        "-B",
-        "-E",
-        "-x",
-        geometry["left"],
-        "-y",
-        geometry["top"],
-        "-w",
-        geometry["width"],
-        "-h",
-        geometry["height"],
-        popup_script,
+        "display-popup", "-t", pane, "-B", "-E",
+        "-x", geometry["left"], "-y", geometry["top"],
+        "-w", geometry["width"], "-h", geometry["height"],
+        shlex.join(args),
     )
+
+
+def build_popup_command(pane, script_path, labels, capture_file, geometry, style=DEFAULT_STYLE):
+    return popup_command(pane, script_path, labels, geometry, ["--capture-file", capture_file], style)
+
+
+def snapshot_file():
+    # display-popup waits for its child, so the parent owns the entire file lifetime.
+    return tempfile.NamedTemporaryFile("w", encoding="utf-8", prefix="flash-tmux-")
 
 
 def launch_popup(
     pane, script_path, labels, captured_text, style=DEFAULT_STYLE, run_command=subprocess.run
 ):
-    capture_file = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            "w", prefix="flash-tmux-", delete=False
-        ) as temporary_file:
-            capture_file = temporary_file.name
-            temporary_file.write(captured_text)
-
-        geometry = get_pane_geometry(pane, run_command)
-        initial_text, _ = render_input_state(
-            normalize_visible_lines(captured_text), "", labels, style
-        )
-        initial_frame = render_terminal_frame(initial_text, style=style)
+    geometry = get_pane_geometry(pane, run_command)
+    with snapshot_file() as capture:
+        capture.write(captured_text)
+        capture.flush()
         run_command(
-            build_popup_command(
-                pane, script_path, labels, capture_file, geometry, initial_frame, style
-            ),
+            build_popup_command(pane, script_path, labels, capture.name, geometry, style),
             check=True,
         )
-    except Exception:
-        if capture_file is not None:
-            try:
-                os.unlink(capture_file)
-            except FileNotFoundError:
-                pass
-        raise
 
 
 def run_popup(
@@ -895,127 +843,32 @@ def slice_visible(line, start, end):
 
 
 def build_multipane_popup_command(
-    source_pane,
-    script_path,
-    labels,
-    composite_file,
-    metadata_file,
-    window_width,
-    window_height,
-    initial_frame="",
-    style=DEFAULT_STYLE,
+    source_pane, script_path, labels, composite_file, metadata_file,
+    window_width, window_height, style=DEFAULT_STYLE,
 ):
-    popup_script = " ".join(
-        [
-            "printf",
-            "%s",
-            shlex.quote(initial_frame),
-            ";",
-            "python3",
-            shlex.quote(script_path),
-        ]
-        + (["--socket", shlex.quote(SOCKET)] if SOCKET is not None else [])
-        + [
-            "--popup",
-            "--pane",
-            shlex.quote(source_pane),
-            "--labels",
-            shlex.quote(labels),
-            "--composite-file",
-            shlex.quote(composite_file),
-            "--metadata-file",
-            shlex.quote(metadata_file),
-            "--label-bg",
-            shlex.quote(style.label_bg),
-            "--label-fg",
-            shlex.quote(style.label_fg),
-            "--match-fg",
-            shlex.quote(style.match_fg),
-            "--match-bg",
-            shlex.quote(style.match_bg),
-            "--prompt-bg",
-            shlex.quote(style.prompt_bg),
-            "--prompt-fg",
-            shlex.quote(style.prompt_fg),
-            "--backdrop-style",
-            shlex.quote(style.backdrop_style),
-            "--initial-frame-rendered",
-            ";",
-            "rm",
-            "-f",
-            shlex.quote(composite_file),
-            shlex.quote(metadata_file),
-        ]
-    )
-    return build_tmux_command(
-        "display-popup",
-        "-t",
-        source_pane,
-        "-B",
-        "-E",
-        "-x",
-        "0",
-        "-y",
-        "0",
-        "-w",
-        str(window_width),
-        "-h",
-        str(window_height),
-        popup_script,
-    )
+    geometry = {
+        "left": "0", "top": "0", "width": str(window_width), "height": str(window_height),
+    }
+    files = ["--composite-file", composite_file, "--metadata-file", metadata_file]
+    return popup_command(source_pane, script_path, labels, geometry, files, style)
 
 
 def launch_multipane_popup(
-    source_pane,
-    script_path,
-    labels,
-    panes,
-    window_width,
-    window_height,
-    style=DEFAULT_STYLE,
-    run_command=subprocess.run,
+    source_pane, script_path, labels, panes, window_width, window_height,
+    style=DEFAULT_STYLE, run_command=subprocess.run,
 ):
-    composite_file = None
-    metadata_file = None
-    try:
-        canvas = compose_canvas(panes, window_width, window_height)
-        with tempfile.NamedTemporaryFile(
-            "w", prefix="flash-tmux-", delete=False
-        ) as temporary_file:
-            composite_file = temporary_file.name
-            temporary_file.write(render_canvas_text(panes, window_width, window_height))
-        with tempfile.NamedTemporaryFile(
-            "w", prefix="flash-tmux-", delete=False
-        ) as temporary_file:
-            metadata_file = temporary_file.name
-            temporary_file.write(
-                json.dumps(compose_metadata(panes, source_pane, window_width, window_height))
-            )
-
-        initial_text, _ = render_input_state(canvas, "", labels, style, panes)
-        initial_frame = render_terminal_frame(initial_text, style=style)
+    with snapshot_file() as canvas, snapshot_file() as metadata:
+        canvas.write(render_canvas_text(panes, window_width, window_height))
+        json.dump(compose_metadata(panes, source_pane, window_width, window_height), metadata)
+        canvas.flush()
+        metadata.flush()
         run_command(
             build_multipane_popup_command(
-                source_pane,
-                script_path,
-                labels,
-                composite_file,
-                metadata_file,
-                window_width,
-                window_height,
-                initial_frame,
-                style,
+                source_pane, script_path, labels, canvas.name, metadata.name,
+                window_width, window_height, style,
             ),
             check=True,
         )
-    except Exception:
-        for path in (composite_file, metadata_file):
-            if path is not None:
-                try:
-                    os.unlink(path)
-                except FileNotFoundError:
-                    pass
-        raise
 
 
 def run_multipane_popup(
@@ -1127,7 +980,6 @@ def parse_args(argv):
     parser.add_argument("--capture-file")
     parser.add_argument("--composite-file")
     parser.add_argument("--metadata-file")
-    parser.add_argument("--initial-frame-rendered", action="store_true")
     parser.add_argument("--label-bg", default=DEFAULT_LABEL_BG)
     parser.add_argument("--label-fg", default=DEFAULT_LABEL_FG)
     parser.add_argument("--match-fg", default=DEFAULT_MATCH_FG)
@@ -1170,8 +1022,7 @@ def main(argv=None, run_command=subprocess.run):
                 args.labels,
                 Terminal(sys.stdin, sys.stdout, style),
                 run_command,
-                not args.initial_frame_rendered,
-                style,
+                style=style,
             )
         else:
             run_popup(
@@ -1180,8 +1031,7 @@ def main(argv=None, run_command=subprocess.run):
                 args.labels,
                 Terminal(sys.stdin, sys.stdout, style),
                 run_command,
-                not args.initial_frame_rendered,
-                style,
+                style=style,
             )
         return 0
 

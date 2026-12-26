@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -113,10 +114,10 @@ class TmuxPopupTests(unittest.TestCase):
         self.assertEqual(command[y_index + 1], "2")
         self.assertIn("80", command)
         self.assertIn("24", command)
-        self.assertIn("printf %s", command[-1])
+        self.assertNotIn("printf %s", command[-1])
         self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
         self.assertIn("--capture-file '/tmp/flash capture'", command[-1])
-        self.assertIn("--initial-frame-rendered", command[-1])
+        self.assertNotIn("--initial-frame-rendered", command[-1])
 
     def test_popup_y_position_uses_pane_top_not_bottom_edge(self):
         command = build_popup_command(
@@ -344,7 +345,7 @@ class TmuxPopupTests(unittest.TestCase):
 
 
 class MultipanePopupCommandTests(unittest.TestCase):
-    def test_multipane_popup_command_passes_both_files_and_cleans_up(self):
+    def test_multipane_popup_command_passes_only_paths(self):
         command = build_multipane_popup_command(
             "%0", "/plugin/scripts/flash.py", "asdf",
             "/tmp/composite", "/tmp/meta", 100, 40,
@@ -353,7 +354,7 @@ class MultipanePopupCommandTests(unittest.TestCase):
         self.assertEqual(command[:5], ["tmux", "display-popup", "-t", "%0", "-B"])
         self.assertIn("--composite-file /tmp/composite", command[-1])
         self.assertIn("--metadata-file /tmp/meta", command[-1])
-        self.assertIn("rm -f /tmp/composite /tmp/meta", command[-1])
+        self.assertNotIn("rm -f", command[-1])
         self.assertIn("python3 /plugin/scripts/flash.py --popup", command[-1])
 
     def test_multipane_popup_uses_full_window_coordinates(self):
@@ -374,7 +375,13 @@ class MultipanePopupCommandTests(unittest.TestCase):
         self.assertIn("--label-bg '#112233'", command[-1])
 
     def test_launch_multipane_popup_cleans_files_on_launch_failure(self):
+        paths = []
+
         def failing_run(command, **kwargs):
+            args = shlex.split(command[-1])
+            for option in ("--composite-file", "--metadata-file"):
+                paths.append(args[args.index(option) + 1])
+                self.assertTrue(os.path.isfile(paths[-1]))
             raise RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
@@ -383,6 +390,7 @@ class MultipanePopupCommandTests(unittest.TestCase):
                 [self.sample_panes()[0]], 100, 40,
                 run_command=failing_run,
             )
+        self.assertFalse(any(os.path.exists(path) for path in paths))
 
     def sample_panes(self):
         return [
@@ -422,6 +430,11 @@ class MultipanePopupCommandTests(unittest.TestCase):
 
         def recording_run(command, **kwargs):
             seen["command"] = command
+            args = shlex.split(command[-1])
+            self.assertNotIn("source row", command[-1])
+            seen["paths"] = [args[args.index(k) + 1] for k in ("--composite-file", "--metadata-file")]
+            with open(seen["paths"][0]) as capture:
+                self.assertIn("source row", capture.read())
             return SimpleNamespace(stdout="")
 
         launch_multipane_popup(
@@ -430,6 +443,7 @@ class MultipanePopupCommandTests(unittest.TestCase):
             run_command=recording_run,
         )
 
+        self.assertFalse(any(os.path.exists(path) for path in seen["paths"]))
         self.assertIn("--composite-file", seen["command"][-1])
         self.assertIn("--metadata-file", seen["command"][-1])
 

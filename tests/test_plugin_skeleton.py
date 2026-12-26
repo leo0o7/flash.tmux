@@ -134,6 +134,7 @@ class PluginSkeletonTests(unittest.TestCase):
         self.assertEqual(calls[2][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
         self.assertEqual(calls[3][0], ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
         self.assertEqual(calls[4][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
+        self.assertNotIn("visible pane", calls[5][0][-1])
         self.assertEqual(calls[5][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
 
     def test_python_entrypoint_rejects_zoomed_window_without_popup(self):
