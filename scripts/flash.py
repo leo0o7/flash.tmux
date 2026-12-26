@@ -18,6 +18,7 @@ import os
 import re
 import select
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1093,5 +1094,9 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except subprocess.CalledProcessError as error:
+        # display-popup -C closes the child with SIGHUP. Reporting this as
+        # an error makes run-shell replace the user's copy mode with view mode.
+        if "display-popup" in error.cmd and error.returncode == 128 + signal.SIGHUP:
+            raise SystemExit(0) from None
         print(f"flash.tmux: tmux command failed (exit {error.returncode})", file=sys.stderr)
         raise SystemExit(1) from None
