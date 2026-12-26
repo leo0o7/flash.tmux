@@ -549,11 +549,13 @@ class MultipaneLandingTests(unittest.TestCase):
         self.assertFalse(any("copy-mode" in command for command in commands))
         self.assertTrue(any("cursor-down" in command for command in commands))
 
-    def test_cross_pane_selection_cancels_selects_and_enters_copy_mode(self):
+    def test_cross_pane_selection_cancels_source_only_after_landing(self):
         calls = []
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -566,11 +568,11 @@ class MultipaneLandingTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            calls[:3],
+            [calls[1], *calls[-2:]],
             [
-                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
-                ["tmux", "select-pane", "-t", "%1"],
                 ["tmux", "copy-mode", "-t", "%1"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
             ],
         )
 
@@ -579,6 +581,8 @@ class MultipaneLandingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -591,11 +595,11 @@ class MultipaneLandingTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            calls[4],
+            calls[3],
             ["tmux", "send-keys", "-t", "%1", "-X", "-N", "2", "cursor-down"],
         )
         self.assertEqual(
-            calls[6],
+            calls[5],
             ["tmux", "send-keys", "-t", "%1", "-X", "-N", "3", "cursor-right"],
         )
 
@@ -606,12 +610,25 @@ class MultipaneLandingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout=next(positions))
             return SimpleNamespace(stdout="")
 
         land_selection({"pane_id": "%1", "row": 2, "column": 6}, self.panes, "%0", fake_run)
-        self.assertEqual(calls[-1][-2:], ["5", "cursor-right"])
+        self.assertEqual(calls[-3][-2:], ["5", "cursor-right"])
+
+    def test_closed_or_moved_pane_keeps_source_copy_mode(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return SimpleNamespace(stdout="%0 copy-mode\n")
+
+        land_selection({"pane_id": "%1", "row": 0, "column": 0}, self.panes, "%0", fake_run)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("list-panes", calls[0])
 
     def test_already_copy_mode_target_skips_redundant_copy_mode_call(self):
         calls = []
@@ -622,6 +639,8 @@ class MultipaneLandingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 copy-mode\n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -662,6 +681,8 @@ class MultipaneLandingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -676,11 +697,11 @@ class MultipaneLandingTests(unittest.TestCase):
             os.unlink(metadata_path)
 
         self.assertEqual(
-            calls[:3],
+            [calls[1], *calls[-2:]],
             [
-                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
-                ["tmux", "select-pane", "-t", "%1"],
                 ["tmux", "copy-mode", "-t", "%1"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
             ],
         )
         self.assertIn(
@@ -721,6 +742,8 @@ class MultipaneLandingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command == build_copy_cursor_position_command("%1"):
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -735,11 +758,11 @@ class MultipaneLandingTests(unittest.TestCase):
             os.unlink(metadata_path)
 
         self.assertEqual(
-            calls[:3],
+            [calls[1], *calls[-2:]],
             [
-                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
-                ["tmux", "select-pane", "-t", "%1"],
                 ["tmux", "copy-mode", "-t", "%1"],
+                ["tmux", "select-pane", "-t", "%1"],
+                ["tmux", "send-keys", "-t", "%0", "-X", "cancel"],
             ],
         )
         self.assertIn(
@@ -873,6 +896,8 @@ class SocketTargetingTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append(command)
+            if "list-panes" in command:
+                return SimpleNamespace(stdout="%0 copy-mode\n%1 \n")
             if command[-1] == "#{copy_cursor_y} #{copy_cursor_x}":
                 return SimpleNamespace(stdout="0 0\n")
             return SimpleNamespace(stdout="")
@@ -881,11 +906,11 @@ class SocketTargetingTests(unittest.TestCase):
             {"pane_id": "%1", "row": 2, "column": 3}, panes, "%0", fake_run
         )
         self.assertEqual(
-            calls[:3],
+            [calls[1], *calls[-2:]],
             [
-                ["tmux", "-S", "/private/tmp/tmux-501/probe", "send-keys", "-t", "%0", "-X", "cancel"],
-                ["tmux", "-S", "/private/tmp/tmux-501/probe", "select-pane", "-t", "%1"],
                 ["tmux", "-S", "/private/tmp/tmux-501/probe", "copy-mode", "-t", "%1"],
+                ["tmux", "-S", "/private/tmp/tmux-501/probe", "select-pane", "-t", "%1"],
+                ["tmux", "-S", "/private/tmp/tmux-501/probe", "send-keys", "-t", "%0", "-X", "cancel"],
             ],
         )
 

@@ -127,9 +127,9 @@ class PluginSkeletonTests(unittest.TestCase):
         )
 
         self.assertEqual(returncode, 0)
-        self.assertEqual(calls[0][0][:4], ["tmux", "list-panes", "-t", "@0"])
+        self.assertEqual(calls[1][0][:4], ["tmux", "list-panes", "-t", "@0"])
         self.assertEqual(
-            calls[1][0], ["tmux", "display-message", "-p", "-t", "@0", "#{window_zoomed_flag}"]
+            calls[0][0], ["tmux", "display-message", "-p", "-t", "@0", "#{window_zoomed_flag}"]
         )
         self.assertEqual(calls[2][0][:5], ["tmux", "display-message", "-p", "-t", "%1"])
         self.assertEqual(calls[3][0], ["tmux", "capture-pane", "-p", "-e", "-t", "%1"])
@@ -137,7 +137,7 @@ class PluginSkeletonTests(unittest.TestCase):
         self.assertNotIn("visible pane", calls[5][0][-1])
         self.assertEqual(calls[5][0][:5], ["tmux", "display-popup", "-t", "%1", "-B"])
 
-    def test_python_entrypoint_rejects_zoomed_window_without_popup(self):
+    def test_zoomed_window_captures_only_the_visible_pane(self):
         calls = []
 
         def fake_run(command, **kwargs):
@@ -148,6 +148,10 @@ class PluginSkeletonTests(unittest.TestCase):
                 )
             if command[-1] == "#{window_zoomed_flag}":
                 return SimpleNamespace(stdout="1\n")
+            if command[-1] == "#{pane_height} #{scroll_position}":
+                return SimpleNamespace(stdout="40 0\n")
+            if command[-1].startswith("#{pane_left}"):
+                return SimpleNamespace(stdout="0 0 100 40\n")
             return SimpleNamespace(stdout="")
 
         returncode = main(
@@ -156,7 +160,9 @@ class PluginSkeletonTests(unittest.TestCase):
         )
 
         self.assertEqual(returncode, 0)
-        self.assertFalse(any("display-popup" in command for command, _ in calls))
+        self.assertFalse(any("list-panes" in command for command, _ in calls))
+        self.assertIn("--capture-file", calls[-1][0][-1])
+        self.assertEqual(calls[-1][0][1:4], ["display-popup", "-t", "%0"])
 
     def test_python_entrypoint_launches_full_window_popup_for_multiple_panes(self):
         calls = []

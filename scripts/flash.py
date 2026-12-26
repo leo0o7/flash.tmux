@@ -9,7 +9,7 @@
 # - plain capture-pane output differs from an explicit -S/-E viewport range
 #   for a pane scrolled in copy mode; per-pane viewport math must be kept.
 # - a zoomed pane reports full-window geometry, and select-pane silently
-#   unzooms; zoom is therefore rejected up front via window_zoomed_flag.
+#   unzooms. Treat the zoomed pane as a single-pane window.
 import argparse
 from bisect import bisect_right
 from functools import cached_property
@@ -920,11 +920,24 @@ def land_selection(selected_match, panes, source_pane, run_command=subprocess.ru
     if pane_id is None or pane_id == source_pane:
         move_copy_mode_cursor(source_pane, local_match, line, run_command)
         return
-    run_command(build_tmux_command("send-keys", "-t", source_pane, "-X", "cancel"), check=True)
-    run_command(build_tmux_command("select-pane", "-t", pane_id), check=True)
-    if not target["in_mode"]:
+    # Refresh the destination within the source window. A pane may have
+    # closed, moved, or changed modes while the user was reading the overlay.
+    result = run_command(
+        build_tmux_command("list-panes", "-t", source_pane, "-F", "#{pane_id} #{pane_mode}"),
+        check=True, capture_output=True, text=True,
+    )
+    modes = {}
+    for record in result.stdout.splitlines():
+        ident, _, mode = record.partition(" ")
+        modes[ident] = mode
+    if modes.get(pane_id) not in ("", "copy-mode"):
+        return
+    if not modes[pane_id]:
         run_command(build_tmux_command("copy-mode", "-t", pane_id), check=True)
+    # Keep the original cursor and scrollback until the jump succeeds.
     move_copy_mode_cursor(pane_id, local_match, line, run_command)
+    run_command(build_tmux_command("select-pane", "-t", pane_id), check=True)
+    run_command(build_tmux_command("send-keys", "-t", source_pane, "-X", "cancel"), check=True)
 
 
 def build_zoom_flag_command(window):
@@ -1044,14 +1057,10 @@ def main(argv=None, run_command=subprocess.run):
         print("flash.tmux: not in copy-mode; no-op", file=sys.stderr)
         return 0
 
-    records = get_pane_records(args.window, run_command)
-    if get_zoom_flag(args.window, run_command):
-        print(
-            "flash.tmux: zoomed windows are unsupported; unzoom before flashing",
-            file=sys.stderr,
-        )
-        return 0
-    if len(records) == 1:
+    # Hidden panes can report stale or missing coordinates while zoomed.
+    zoomed = get_zoom_flag(args.window, run_command)
+    records = [] if zoomed else get_pane_records(args.window, run_command)
+    if zoomed or len(records) == 1:
         captured_text = capture_visible_viewport(args.pane, run_command)
         launch_popup(
             args.pane,
@@ -1078,4 +1087,8 @@ def main(argv=None, run_command=subprocess.run):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as error:
+        print(f"flash.tmux: tmux command failed (exit {error.returncode})", file=sys.stderr)
+        raise SystemExit(1) from None
