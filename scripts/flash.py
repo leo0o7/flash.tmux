@@ -27,6 +27,7 @@ import tty
 import unicodedata
 
 
+VERSION = "1.0.0"
 DEFAULT_LABEL_BG = "#eb6b64"
 DEFAULT_LABEL_FG = "#1d1f21"
 DEFAULT_MATCH_FG = "#ffd166"
@@ -1000,6 +1001,7 @@ class Terminal:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="flash.tmux copy-mode motion")
+    parser.add_argument("--version", action="version", version=f"flash.tmux {VERSION}")
     parser.add_argument("--popup", action="store_true")
     parser.add_argument("--pane", required=True)
     parser.add_argument("--window")

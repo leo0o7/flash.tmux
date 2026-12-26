@@ -1,26 +1,33 @@
 # flash.tmux
 
-A small tmux plugin for jumping around copy-mode using labels, inspired by [flash.nvim](https://github.com/folke/flash.nvim) and [leap.nvim](https://github.com/ggandor/leap.nvim).
+Jump to visible text in any pane of the current tmux window. Inspired by
+[flash.nvim](https://github.com/folke/flash.nvim) and [leap.nvim](https://github.com/ggandor/leap.nvim).
 
-It is intentionally small: one tmux entrypoint and one Python script using only the standard library.
-The current focus is only visible copy-mode navigation.
+## Jump to a match
 
-## What it does
+1. Enter copy-mode with your tmux prefix followed by `[`.
+2. Press `s` and type a few characters, for example `foo`.
+3. Press the label over the match you want.
 
-When you are in tmux copy-mode, `flash.tmux` lets you type a search string and
-then jump to a visible match by pressing its label.
+Flash focuses the destination pane and leaves its copy cursor on the first
+character of the match. A zoomed pane stays zoomed. Press `Esc` or `Ctrl-C`
+to cancel, or `Backspace` to edit the search.
 
-Example flow:
+Lowercase searches ignore case. An uppercase letter makes the search case-sensitive.
+If typing a key could extend the search, Flash reserves that key. For example,
+when `se` matches `sea`, typing `a` continues the query.
 
-1. Enter tmux copy-mode.
-2. Press `s`.
-3. Type part of the text you can see, for example `foo`.
-4. Press the label shown on the match you want.
-5. The cursor moves to that match.
-
-`Esc` or `Ctrl-C` cancels without moving the cursor.
+On busy screens multiple matches can share a label. Press it once to reveal
+the second keys for that group. Press the second key to jump, or press
+`Enter` or repeat the first key to choose the original one-key target.
+`Backspace` returns to the full set of labels. Type a longer query if you
+run out of labels.
 
 ## Setup
+
+Use a UTF-8 terminal, tmux with borderless popup support, and Python 3.10+
+on the tmux server's `PATH`. No Python packages are required. The real-tmux
+suite has been run locally on macOS with tmux 3.7c and 3.8a.
 
 ### Using [TPM](https://github.com/tmux-plugins/tpm) (recommended)
 
@@ -85,56 +92,42 @@ set -g @plugin 'leo0o7/flash.tmux'
 
 ## How it works
 
-The tmux entrypoint binds the configured copy-mode key in both `copy-mode-vi` and `copy-mode` to `scripts/flash.py`.
+The shell entrypoint binds both the vi and Emacs copy-mode tables. On each
+invocation, Flash captures the visible text and ANSI styling in each pane.
+It respects the scroll position of panes in copy-mode. The popup uses a
+snapshot of the current window and assigns labels from top to bottom and
+left to right. Matches stay within one pane and one displayed row.
 
-On activation, the script:
+Flash writes snapshots to private temporary files while the popup is open.
+The parent process removes them when the popup closes. Captured text stays
+out of popup command arguments.
 
-1. Checks that the pane is in copy-mode.
-2. Captures the visible copy-mode viewport with `tmux capture-pane -p -e`.
-3. Opens a borderless tmux popup over the target pane.
-4. Draws the captured text with dimming, match highlighting, and labels.
-5. Reads keys in raw mode while updating the query.
-6. Moves the cursor with tmux copy-mode cursor commands.
+## Limitations
 
-Lowercase queries are matched case-insensitively.
-Queries containing uppercase letters are matched case-sensitively.
-
-Labels that would continue the current search text are skipped.
-For example, if `se` matches `sea`, the label `a` is not used for that match because pressing `a` should be able to continue the query instead of selecting immediately.
-
-## Project layout
-
-```text
-flash.tmux          tmux plugin entrypoint and copy-mode binding
-scripts/flash.py    capture, overlay rendering, input loop, tmux cursor movement
-tests/              stdlib unittest coverage for the Python behavior
-```
+- Output that scrolls or reflows while Flash is open can make a target stale.
+  Cancel and search again if the layout or content changes.
+- The prompt uses available blank space. It hides when there is no room,
+  so the bottom row remains searchable.
+- Terminals and tmux versions can disagree on the width of unusual Unicode
+  sequences. Use single-cell printable characters for labels. Flash skips
+  duplicate and wide label keys.
+- Flash moves the copy cursor. Use your normal tmux bindings to select or copy.
 
 ## Development
 
-Run the tests with stdlib `unittest`:
+Run `make test` to check the shell and Python files and run both test suites.
+The integration tests launch disposable tmux servers on private sockets with
+no user config. They work from inside an existing tmux session.
 
-```sh
-python3 -m unittest discover -s tests
-```
+| Command | Purpose |
+| --- | --- |
+| `make check` | Check shell syntax and compile Python sources |
+| `make unit` | Run the standard-library unit suite |
+| `make integration` | Exercise real tmux clients through a pseudo-terminal |
+| `python3 scripts/flash.py --version` | Show the plugin version |
 
-Check the Python script compiles:
-
-```sh
-python3 -m py_compile scripts/flash.py
-```
-
-Show CLI options:
-
-```sh
-python3 scripts/flash.py --help
-```
-
-## Current limitations
-
-- It only operates on the visible copy-mode viewport.
-- It depends on tmux popup support.
-- It is designed for jumping the cursor, not selecting or copying text directly.
+The implementation lives in `flash.tmux` and `scripts/flash.py`. Tests live
+in `tests/`. See the [changelog](CHANGELOG.md) for release notes.
 
 ## References
 
