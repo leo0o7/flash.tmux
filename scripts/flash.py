@@ -11,6 +11,8 @@
 # - a zoomed pane reports full-window geometry, and select-pane silently
 #   unzooms; zoom is therefore rejected up front via window_zoomed_flag.
 import argparse
+from bisect import bisect_right
+from functools import cached_property
 import json
 import os
 import select
@@ -88,7 +90,57 @@ def build_tmux_command(*command):
     return ["tmux", "-S", SOCKET, *command]
 
 
+class CellMap:
+    """Map Python string indices, terminal cells and tmux cursor steps."""
+
+    def __init__(self, text):
+        if text.isascii():
+            self.indices = self.cells = range(len(text) + 1)
+            return
+        self.indices = []
+        self.cells = []
+        cell = 0
+        joined = regional = False
+        for index, char in enumerate(text):
+            if char == "\u200d":
+                joined = True
+                continue
+            if unicodedata.category(char) in ("Mn", "Me") or "\U0001f3fb" <= char <= "\U0001f3ff":
+                continue
+            flag = "\U0001f1e6" <= char <= "\U0001f1ff"
+            if joined or (flag and regional):
+                joined = regional = False
+                continue
+            regional = flag
+            self.indices.append(index)
+            self.cells.append(cell)
+            wide = flag or unicodedata.east_asian_width(char) in ("W", "F")
+            cell += 2 if wide or text.startswith("\ufe0f", index + 1) else 1
+        self.indices.append(len(text))
+        self.cells.append(cell)
+
+    @property
+    def width(self):
+        return self.cells[-1]
+
+    def index_at(self, cell):
+        return self.indices[max(0, bisect_right(self.cells, cell) - 1)]
+
+    def cell_at(self, index):
+        return self.cells[max(0, bisect_right(self.indices, index) - 1)]
+
+    def steps(self, index, cursor_x):
+        target = bisect_right(self.indices, index) - 1
+        current = bisect_right(self.cells, cursor_x) - 1
+        # Captures can omit trailing spaces under the cursor.
+        return target - current - max(0, cursor_x - self.width)
+
+
 class AnsiLine:
+    @cached_property
+    def grid(self):
+        return CellMap(self.visible_text)
+
     def __init__(self, raw):
         self.raw = raw
         self._visible_text = None
@@ -181,6 +233,7 @@ def label_extends_match(lines, query, match, label):
 
 def compose_canvas(panes, window_width, window_height):
     rows = []
+    panes = sorted(panes, key=lambda pane: pane["left"])
     for y in range(window_height):
         pieces = []
         column = 0
@@ -192,15 +245,15 @@ def compose_canvas(panes, window_width, window_height):
                 column = pane["left"]
             local_row = y - pane["top"]
             raw = pane["lines"][local_row] if local_row < len(pane["lines"]) else ""
-            line = AnsiLine(raw)
-            segment_length = min(pane["width"], len(line.visible_text))
+            line = raw if isinstance(raw, AnsiLine) else AnsiLine(raw)
+            segment_length = line.grid.index_at(pane["width"])
             if segment_length > 0:
                 segment = (
                     line.render()[: line.visible_to_raw(segment_length - 1) + 1]
                     + "\x1b[0m"
                 )
                 pieces.append(segment)
-                column += segment_length
+                column += line.grid.cell_at(segment_length)
             else:
                 pieces.append(" " * pane["width"])
                 column += pane["width"]
@@ -217,14 +270,22 @@ def render_canvas_text(panes, window_width, window_height):
 def search_composite(panes, query):
     matches = []
     for pane in panes:
+        grids = {}
         for match in search_visible_lines(pane["lines"], query):
+            row = match["row"]
+            line = pane["lines"][row]
+            x = match["column"]
+            if not _visible_text(line).isascii():
+                if row not in grids:
+                    grids[row] = line.grid if isinstance(line, AnsiLine) else CellMap(line)
+                x = grids[row].cell_at(x)
             matches.append(
                 {
                     "pane_id": pane["pane_id"],
                     "row": match["row"],
                     "column": match["column"],
                     "global_row": pane["top"] + match["row"],
-                    "global_column": pane["left"] + match["column"],
+                    "global_column": pane["left"] + x,
                 }
             )
     matches.sort(key=lambda item: (item["global_row"], item["global_column"]))
@@ -281,84 +342,58 @@ def render_overlay(
     if all_matches is None:
         all_matches = labeled_matches
 
+    starts = {}
+    labels = {}
+    for match in all_matches:
+        row = match.get("global_row", match["row"])
+        starts.setdefault(row, set()).add(match.get("global_column", match["column"]))
+    for match in labeled_matches:
+        row = match.get("global_row", match["row"])
+        x = match.get("global_column", match["column"])
+        label = match["primary"]
+        if active_prefix == label and match["secondary"] is not None:
+            label = match["secondary"]
+        labels.setdefault(row, {})[x] = label
+
     rendered_lines = []
-    for row, line in enumerate(lines):
-        is_ansi_line = isinstance(line, AnsiLine)
-        raw = line.render() if is_ansi_line else line
-        has_ansi = is_ansi_line and "\x1b" in raw
-        visible_text = line.visible_text if is_ansi_line else line
-
-        match_starts = set()
-        match_ends = set()
-        for m in all_matches:
-            if m.get("global_row", m["row"]) == row:
-                global_column = m.get("global_column", m["column"])
-                match_starts.add(global_column)
-                match_ends.add(global_column + len(query))
-
-        labeled_positions = {}
-        for m in labeled_matches:
-            if m.get("global_row", m["row"]) == row:
-                if (
-                    active_prefix is not None
-                    and m["primary"] == active_prefix
-                    and m["secondary"] is not None
-                ):
-                    label = m["secondary"]
-                else:
-                    label = m["primary"]
-                labeled_positions[m.get("global_column", m["column"])] = label
-
+    for row, source in enumerate(lines):
+        line = source if isinstance(source, AnsiLine) else AnsiLine(source)
+        raw = line.render()
         if not query:
             rendered_lines.append(raw)
             continue
+        if row not in starts and row not in labels:
+            rendered_lines.append(style.backdrop + raw + "\x1b[0m")
+            continue
 
+        grid = line.grid
+        match_starts = {grid.index_at(x) for x in starts.get(row, ())}
+        match_ends = {index + len(query) for index in match_starts}
+        row_labels = labels.get(row, {})
         parts = [style.backdrop]
-
-        if has_ansi:
-            ri = 0
-            vi = 0
-            while ri < len(raw):
-                c = raw[ri]
-                if c == "\x1b":
-                    j = ri + 1
-                    if j < len(raw) and raw[j] == "[":
-                        j += 1
-                        while j < len(raw) and raw[j] in "0123456789;:<=>?!":
-                            j += 1
-                        if j < len(raw):
-                            j += 1
-                    parts.append(raw[ri:j])
-                    ri = j
-                else:
-                    if vi in match_starts:
-                        parts.append(style.match)
-                    if vi in labeled_positions:
-                        label = labeled_positions[vi]
-                        parts.append(style.label + label + "\x1b[0m" + style.backdrop + style.match)
-                    else:
-                        parts.append(c)
-                    if vi + 1 in match_ends:
-                        parts.append("\x1b[0m" + style.backdrop)
-                    ri += 1
-                    vi += 1
-        else:
-            for vi in range(len(visible_text)):
-                if vi in match_starts:
-                    parts.append(style.match)
-                if vi in labeled_positions:
-                    parts.append(
-                        style.label
-                        + labeled_positions[vi]
-                        + "\x1b[0m"
-                        + style.backdrop
-                        + style.match
-                    )
-                else:
-                    parts.append(visible_text[vi])
-                if vi + 1 in match_ends:
-                    parts.append("\x1b[0m" + style.backdrop)
-
+        raw_index = 0
+        for step, index in enumerate(grid.indices[:-1]):
+            end = grid.indices[step + 1]
+            start_raw = line.visible_to_raw(index)
+            end_raw = line.visible_to_raw(end - 1) + 1
+            if start_raw > raw_index:
+                parts.append(raw[raw_index:start_raw])
+            if index in match_starts:
+                parts.append(style.match)
+            cell = grid.cells[step]
+            label = row_labels.get(cell)
+            if label is not None:
+                # A narrow label replacing a wide glyph must occupy both cells.
+                parts.append(style.label + label.ljust(grid.cells[step + 1] - cell)
+                             + "\x1b[0m" + style.backdrop + style.match)
+            else:
+                parts.append(raw[start_raw:end_raw])
+            if end in match_ends or (end > index + 1 and any(
+                i in match_ends for i in range(index + 1, end)
+            )):
+                parts.append("\x1b[0m" + style.backdrop)
+            raw_index = end_raw
+        parts.append(raw[raw_index:])
         parts.append("\x1b[0m")
         rendered_lines.append("".join(parts))
 
@@ -383,7 +418,7 @@ def single_pane_model(lines):
             "in_mode": True,
             "left": 0,
             "top": 0,
-            "width": max((len(_visible_text(line)) for line in lines), default=0),
+            "width": max((CellMap(_visible_text(line)).width for line in lines), default=0),
             "height": len(lines),
             "lines": lines,
         }
@@ -696,40 +731,9 @@ def build_move_copy_mode_cursor_row_command(pane, match, current_position):
 
 
 def cursor_steps(text, column, cursor_x):
-    # Search indexes code points, copy_cursor_x counts cells, and tmux moves
-    # one displayed character per key. Compare positions in that last unit.
     if text.isascii():
         return column - cursor_x
-
-    cell = 0
-    steps = 0
-    joined = False
-    regional = False
-    for index, char in enumerate(text):
-        if char == "\u200d":
-            joined = True
-            continue
-        if unicodedata.category(char) in ("Mn", "Me") or "\U0001f3fb" <= char <= "\U0001f3ff":
-            continue
-        flag = "\U0001f1e6" <= char <= "\U0001f1ff"
-        if joined or (flag and regional):
-            joined = regional = False
-            continue
-        regional = flag
-        if index >= column and cell >= cursor_x:
-            break
-        if index < column:
-            steps += 1
-        if cell < cursor_x:
-            steps -= 1
-        wide = flag or unicodedata.east_asian_width(char) in ("W", "F")
-        if text.startswith("\ufe0f", index + 1):
-            wide = True
-        cell += 2 if wide else 1
-    else:
-        # Captures may omit trailing spaces under the cursor.
-        steps += max(0, column - len(text)) - max(0, cursor_x - cell)
-    return steps
+    return CellMap(text).steps(column, cursor_x)
 
 
 def build_move_copy_mode_cursor_column_command(pane, match, current_position, text=""):
@@ -837,9 +841,10 @@ def compose_metadata(panes, source_pane, window_width, window_height):
 
 
 def slice_visible(line, start, end):
-    if isinstance(line, AnsiLine):
-        return line.render()[line.visible_to_raw(start) : line.visible_to_raw(end)]
-    return line[start:end]
+    line = line if isinstance(line, AnsiLine) else AnsiLine(line)
+    first = line.grid.index_at(start)
+    last = line.grid.index_at(end)
+    return line.visible_text[first:last]
 
 
 def build_multipane_popup_command(

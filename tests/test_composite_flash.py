@@ -2,6 +2,9 @@ import unittest
 
 from scripts.flash import (
     AnsiLine,
+    CellMap,
+    render_input_state,
+    slice_visible,
     assign_composite_labels,
     compose_canvas,
     label_extends_any_composite_match,
@@ -27,6 +30,32 @@ def visible_rows(canvas):
 
 
 class CompositeCanvasTests(unittest.TestCase):
+    def test_unicode_canvas_round_trip_and_right_pane_label(self):
+        for prefix in ["東京", "cafe\u0301", "👩‍💻", "🚀", "🇮🇹"]:
+            with self.subTest(prefix=prefix):
+                left = pane(["\x1b[31m" + prefix + "\x1b[0m"], "%1", 0, 0, 8)
+                right = pane(["needle"], "%2", 9, 0, 8)
+                lines = compose_canvas([right, left], 17, 1)
+                self.assertEqual(lines[0].grid.width, 17)
+                self.assertEqual(slice_visible(lines[0], 9, 17), "needle  ")
+                rendered, labels = render_input_state(lines, "nee", "as", panes=[left, right])
+                self.assertEqual(labels[0]["global_column"], 9)
+                self.assertEqual(slice_visible(AnsiLine(rendered), 9, 17), "aeedle  ")
+
+    def test_labels_replace_whole_glyphs_without_shifting_following_text(self):
+        for glyph in ["東", "e\u0301", "👩‍💻", "🚀", "🇮🇹"]:
+            with self.subTest(glyph=glyph):
+                line = AnsiLine("東京 " + glyph + " next")
+                rendered, labels = render_input_state([line], glyph + " next", "as")
+                self.assertEqual(labels[0]["global_column"], 5)
+                self.assertEqual(AnsiLine(rendered).grid.width, line.grid.width)
+                self.assertEqual(AnsiLine(rendered).visible_text,
+                                 "東京 " + "a".ljust(CellMap(glyph).width) + " next")
+
+    def test_clipping_does_not_split_a_wide_glyph(self):
+        line = compose_canvas([pane(["a東"], width=2)], 2, 1)[0]
+        self.assertEqual(line.visible_text, "a ")
+
     def test_horizontal_layout_places_panes_and_leaves_border_gap_blank(self):
         left = pane(["alpha ", "beta "], "%1", 0, 0, 5, 2)
         right = pane(["xyz ", "uvw "], "%2", 6, 0, 4, 2)
