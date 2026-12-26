@@ -22,6 +22,10 @@ def label_keys(lines, query, alphabet):
 
 
 class TokenAssignmentTests(unittest.TestCase):
+    def test_skips_duplicates_and_labels_that_cannot_fit_one_cell(self):
+        labels = label_keys(["x x x"], "x", "aa東\u0301b")
+        self.assertEqual([m["primary"] for m in labels], ["a", "b", "a"])
+
     def test_assigns_one_key_tokens_in_match_order(self):
         labeled = label_keys(["target target", "target"], "target", "abc")
 

@@ -3,11 +3,12 @@ import unittest
 from scripts.flash import (
     AnsiLine,
     CellMap,
-    render_input_state,
+    render_overlay,
+    single_pane_model,
     slice_visible,
     assign_composite_labels,
     compose_canvas,
-    label_extends_any_composite_match,
+    continuation_keys,
     render_canvas_text,
     search_composite,
 )
@@ -38,7 +39,9 @@ class CompositeCanvasTests(unittest.TestCase):
                 lines = compose_canvas([right, left], 17, 1)
                 self.assertEqual(lines[0].grid.width, 17)
                 self.assertEqual(slice_visible(lines[0], 9, 17), "needle  ")
-                rendered, labels = render_input_state(lines, "nee", "as", panes=[left, right])
+                matches = search_composite([left, right], "nee")
+                labels = assign_composite_labels([left, right], "nee", matches, "as")
+                rendered = render_overlay(lines, "nee", labels)
                 self.assertEqual(labels[0]["global_column"], 9)
                 self.assertEqual(slice_visible(AnsiLine(rendered), 9, 17), "aeedle  ")
 
@@ -46,7 +49,11 @@ class CompositeCanvasTests(unittest.TestCase):
         for glyph in ["東", "e\u0301", "👩‍💻", "🚀", "🇮🇹"]:
             with self.subTest(glyph=glyph):
                 line = AnsiLine("東京 " + glyph + " next")
-                rendered, labels = render_input_state([line], glyph + " next", "as")
+                panes = single_pane_model([line])
+                query = glyph + " next"
+                matches = search_composite(panes, query)
+                labels = assign_composite_labels(panes, query, matches, "as")
+                rendered = render_overlay([line], query, labels)
                 self.assertEqual(labels[0]["global_column"], 5)
                 self.assertEqual(AnsiLine(rendered).grid.width, line.grid.width)
                 self.assertEqual(AnsiLine(rendered).visible_text,
@@ -183,14 +190,14 @@ class CompositeSearchTests(unittest.TestCase):
         right = pane(["arch"], "%2", 2, 0, 4, 1)
         matches = search_composite([left, right], "se")
 
-        self.assertFalse(label_extends_any_composite_match([left, right], "se", matches, "a"))
+        self.assertFalse("a" in continuation_keys([left, right], "se", matches))
 
     def test_continuation_within_a_pane_still_reserves_keys(self):
         single = pane(["sea"], "%1", 0, 0, 3, 1)
         matches = search_composite([single], "se")
 
-        self.assertTrue(label_extends_any_composite_match([single], "se", matches, "a"))
-        self.assertFalse(label_extends_any_composite_match([single], "se", matches, "z"))
+        self.assertTrue("a" in continuation_keys([single], "se", matches))
+        self.assertFalse("z" in continuation_keys([single], "se", matches))
 
 
 class CompositeLabelAssignmentTests(unittest.TestCase):

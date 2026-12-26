@@ -15,6 +15,7 @@ from bisect import bisect_right
 from functools import cached_property
 import json
 import os
+import re
 import select
 import shlex
 import subprocess
@@ -218,19 +219,6 @@ def search_visible_lines(lines, query):
     return matches
 
 
-def label_extends_match(lines, query, match, label):
-    row = match["row"]
-    column = match["column"] + len(query)
-    text = _visible_text(lines[row])
-    if row >= len(lines) or column >= len(text):
-        return False
-
-    next_character = text[column]
-    if any(character.isupper() for character in query):
-        return next_character == label
-    return next_character.lower() == label.lower()
-
-
 def compose_canvas(panes, window_width, window_height):
     rows = []
     panes = sorted(panes, key=lambda pane: pane["left"])
@@ -299,16 +287,6 @@ def _pane_by_id(panes, pane_id):
     return None
 
 
-def label_extends_any_composite_match(panes, query, matches, label):
-    for match in matches:
-        pane = _pane_by_id(panes, match["pane_id"])
-        if pane is None:
-            continue
-        if label_extends_match(pane["lines"], query, match, label):
-            return True
-    return False
-
-
 def two_key_pairs(alphabet):
     for primary in alphabet:
         for secondary in alphabet:
@@ -316,12 +294,30 @@ def two_key_pairs(alphabet):
                 yield (primary, secondary)
 
 
+def continuation_keys(panes, query, matches):
+    # Reserve continuation keys once for the whole viewport, including
+    # matches beyond the label capacity.
+    by_id = {pane["pane_id"]: pane for pane in panes}
+    reserved = set()
+    for match in matches:
+        line = by_id[match["pane_id"]]["lines"][match["row"]]
+        text = _visible_text(line)
+        end = match["column"] + len(query)
+        if end < len(text):
+            reserved.add(text[end])
+    return reserved
+
+
 def assign_composite_labels(panes, query, matches, alphabet):
     labeled_matches = []
+    reserved = continuation_keys(panes, query, matches)
+    sensitive = any(char.isupper() for char in query)
+    if not sensitive:
+        reserved = {key.lower() for key in reserved}
     usable = [
-        label
-        for label in alphabet
-        if not label_extends_any_composite_match(panes, query, matches, label)
+        key for key in dict.fromkeys(alphabet)
+        if key.isprintable() and CellMap(key).width == 1
+        and (key if sensitive else key.lower()) not in reserved
     ]
     for index, match in enumerate(matches[: len(usable)]):
         labeled_matches.append(
@@ -351,8 +347,10 @@ def render_overlay(
         row = match.get("global_row", match["row"])
         x = match.get("global_column", match["column"])
         label = match["primary"]
-        if active_prefix == label and match["secondary"] is not None:
-            label = match["secondary"]
+        if active_prefix is not None:
+            if active_prefix != label:
+                continue
+            label = match["secondary"] or label
         labels.setdefault(row, {})[x] = label
 
     rendered_lines = []
@@ -400,15 +398,30 @@ def render_overlay(
     return "\n".join(rendered_lines)
 
 
-def render_terminal_frame(text, query="", style=DEFAULT_STYLE, extended=None):
+CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def render_terminal_frame(text, query="", style=DEFAULT_STYLE, extended=None, width=80):
     lines = text.split("\n")
-    body = "\r\n".join(lines)
-    if extended is None:
-        prompt_text = f" flash: {query} "
-    else:
-        prompt_text = f" flash: {query} [{extended}] Enter=confirm "
-    prompt = f"{style.prompt}{prompt_text}\x1b[0m\x1b[K"
-    return "\x1b[?25l\x1b[H" + body + f"\x1b[{len(lines)};1H" + prompt + "\x1b[0J" + "\x1b[?25h"
+    # Clear rows before repainting so a prompt that moves leaves no residue.
+    body = "\r\n\x1b[2K".join(lines)
+    frame = "\x1b[?25l\x1b[H\x1b[2K" + body
+    suffix = "" if extended is None else f" [{extended}] Enter=confirm"
+    prompt = f" flash: {query}{suffix} "
+    needed = CellMap(prompt).width
+    # Never erase a target to make space. Use the lowest available gap,
+    # including blank cells beyond the end of a short captured line.
+    if needed <= width:
+        gap = " " * needed
+        for row in range(len(lines) - 1, -1, -1):
+            visible = CSI.sub("", lines[row])
+            grid = CellMap(visible)
+            start = (visible + " " * (width - grid.width)).find(gap)
+            if start != -1:
+                x = grid.cell_at(start) if start < len(visible) else grid.width
+                return (frame + f"\x1b[{row + 1};{x + 1}H" + style.prompt
+                        + prompt + "\x1b[0m\x1b[?25h")
+    return frame
 
 
 def single_pane_model(lines):
@@ -423,19 +436,6 @@ def single_pane_model(lines):
             "lines": lines,
         }
     ]
-
-
-def render_input_state(
-    lines, query, alphabet, style=DEFAULT_STYLE, panes=None, active_prefix=None
-):
-    if panes is None:
-        panes = single_pane_model(lines)
-    matches = search_composite(panes, query)
-    labeled_matches = assign_composite_labels(panes, query, matches, alphabet)
-    return (
-        render_overlay(lines, query, labeled_matches, matches, style, active_prefix),
-        labeled_matches,
-    )
 
 
 def _primary_label_match(labeled_matches, key):
@@ -476,13 +476,14 @@ def run_input_controller(
 
     terminal.enter_raw_mode()
     try:
-        rendered, labeled_matches = render_input_state(
-            lines, query, alphabet, style, panes
-        )
+        matches = []
+        labeled_matches = []
+        rendered = render_overlay(lines, query, labeled_matches, matches, style)
         if draw_initial:
             terminal.write(rendered, query)
 
         while selected_match is None:
+            previous_query = query
             key = terminal.read_key()
 
             if key in ("", "\x1b", "\x03"):
@@ -529,9 +530,10 @@ def run_input_controller(
                     else:
                         continue
 
-            rendered, labeled_matches = render_input_state(
-                lines, query, alphabet, style, panes, active_prefix
-            )
+            if query != previous_query:
+                matches = search_composite(panes, query)
+                labeled_matches = assign_composite_labels(panes, query, matches, alphabet)
+            rendered = render_overlay(lines, query, labeled_matches, matches, style, active_prefix)
             terminal.write(rendered, query, active_prefix)
     finally:
         terminal.restore()
@@ -983,7 +985,8 @@ class Terminal:
         return key
 
     def write(self, text, query="", extended=None):
-        self.output_stream.write(render_terminal_frame(text, query, self.style, extended))
+        width = os.get_terminal_size(self.output_stream.fileno()).columns
+        self.output_stream.write(render_terminal_frame(text, query, self.style, extended, width))
         self.output_stream.flush()
 
 

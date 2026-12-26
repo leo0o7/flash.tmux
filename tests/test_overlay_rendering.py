@@ -159,14 +159,20 @@ class OverlayRenderingTests(unittest.TestCase):
         self.assertIn("\x1b[2m", rendered)
 
     def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
-        self.assertEqual(
-            render_terminal_frame("alpha\nbeta"),
-            "\x1b[?25l\x1b[Halpha\r\nbeta\x1b[2;1H"
-            + PROMPT
-            + " flash:  "
-            + RESET
-            + "\x1b[K\x1b[0J\x1b[?25h",
-        )
+        frame = render_terminal_frame("alpha\nbeta")
+        self.assertIn("\x1b[H\x1b[2Kalpha\r\n\x1b[2Kbeta", frame)
+        self.assertIn("\x1b[2;5H" + PROMPT + " flash:  ", frame)
+        self.assertNotIn("\x1b[0J", frame)
+
+    def test_prompt_uses_free_space_above_full_bottom_row(self):
+        frame = render_terminal_frame("東京\nbottomtarget", "x", width=14)
+        self.assertIn("\x1b[1;5H" + PROMPT, frame)
+        self.assertIn("bottomtarget", frame)
+
+    def test_prompt_never_covers_matches_or_wraps_on_a_full_screen(self):
+        frame = render_terminal_frame("target\ntarget", "target", width=6)
+        self.assertNotIn(PROMPT, frame)
+        self.assertEqual(frame.count("target"), 2)
 
 
 class StyledOverlayRenderingTests(unittest.TestCase):
@@ -512,7 +518,7 @@ class PhasedLabelRenderingTests(unittest.TestCase):
 
         self.assertEqual(rendered.count(label_text("a")), 1)
 
-    def test_other_primaries_keep_first_key_in_extended_state(self):
+    def test_extended_state_hides_unrelated_primaries(self):
         labels = [
             {"row": 0, "column": 0, "primary": "a", "secondary": None},
             {"row": 0, "column": 7, "primary": "a", "secondary": "b"},
@@ -526,7 +532,7 @@ class PhasedLabelRenderingTests(unittest.TestCase):
         )
 
         self.assertIn(label_text("b"), rendered)
-        self.assertIn(label_text("c"), rendered)
+        self.assertNotIn(label_text("c"), rendered)
 
     def test_extended_render_does_not_shift_adjacent_content(self):
         primary = render_overlay(

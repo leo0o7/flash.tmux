@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+
+import scripts.flash as flash
 
 from scripts.flash import normalize_visible_lines, run_input_controller
 
@@ -152,6 +155,13 @@ class InputControllerTests(unittest.TestCase):
 
 class ExtendedInputControllerTests(unittest.TestCase):
     QUERY_KEYS = ["t", "a", "r", "g", "e", "t"]
+
+    def test_switching_prefix_does_not_repeat_the_search(self):
+        terminal = FakeTerminal(["x", "a", "\x7f", "a", "b"])
+        with patch.object(flash, "search_composite", wraps=flash.search_composite) as search:
+            result = run_input_controller(normalize_visible_lines("x x x"), "ab", terminal)
+        self.assertEqual(result["column"], 4)
+        self.assertEqual(search.call_count, 1)
 
     def test_two_key_token_selects_its_target(self):
         terminal = FakeTerminal(self.QUERY_KEYS + ["a", "b", "\x1b"])
