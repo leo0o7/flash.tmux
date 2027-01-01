@@ -145,6 +145,20 @@ class AnsiLine:
         return CellMap(self.visible_text)
 
     def __init__(self, raw):
+        # A captured tab uses pane-local stops. Replaying it at the popup's
+        # global column can wrap even a correctly padded row.
+        self.tabs = []
+        if "\t" in raw:
+            cell = 0
+            parts = raw.split("\t")
+            for i, part in enumerate(parts[:-1]):
+                width = CellMap(CSI.sub("", part)).width
+                cell += width
+                stop = cell + 8 - cell % 8
+                self.tabs.append((cell, stop))
+                parts[i] += " " * (stop - cell)
+                cell = stop
+            raw = "".join(parts)
         self.raw = raw
         self._visible_text = None
         self._mapping = None
@@ -199,8 +213,13 @@ def _visible_text(line):
     return line
 
 
+def capture_rows(text):
+    # Unicode line and paragraph separators are pane content, not tmux rows.
+    return text.removesuffix("\n").split("\n") if text else []
+
+
 def normalize_visible_lines(captured_text):
-    return [AnsiLine(line) for line in captured_text.splitlines()]
+    return [AnsiLine(line) for line in capture_rows(captured_text)]
 
 
 def search_visible_lines(lines, query):
@@ -228,17 +247,51 @@ def search_visible_lines(lines, query):
     return matches
 
 
+def pane_dividers(panes):
+    """Mark one-cell gaps shared by adjacent pane edges."""
+    dividers = {}
+    corners = {}
+    edges = set()
+    for pane in panes:
+        left, top = pane["left"] - 1, pane["top"] - 1
+        right = left + pane["width"] + 1
+        bottom = top + pane["height"] + 1
+        for x, horizontal in ((left, "R"), (right, "L")):
+            for y, vertical in ((top, "D"), (bottom, "U")):
+                corners.setdefault((x, y), set()).update((horizontal, vertical))
+            for y in range(top + 1, bottom):
+                if (x, y) in edges:
+                    dividers[x, y] = "│"
+                edges.add((x, y))
+        for y in (top, bottom):
+            for x in range(left + 1, right):
+                if (x, y) in edges:
+                    dividers[x, y] = "─"
+                edges.add((x, y))
+    # Adjacent junctions can have no straight segment between them.
+    junctions = {"DLR": "┬", "LRU": "┴", "DLU": "┤", "DRU": "├", "DLRU": "┼"}
+    for point, directions in corners.items():
+        glyph = junctions.get("".join(sorted(directions)))
+        if glyph and (point in edges or len(directions) == 4):
+            dividers[point] = glyph
+    return dividers
+
+
 def compose_canvas(panes, window_width, window_height):
     rows = []
     panes = sorted(panes, key=lambda pane: pane["left"])
+    dividers = pane_dividers(panes)
     for y in range(window_height):
+        def gap(start, end):
+            return "".join(dividers.get((x, y), " ") for x in range(start, end))
+
         pieces = []
         column = 0
         for pane in panes:
             if not (pane["top"] <= y < pane["top"] + pane["height"]):
                 continue
             if pane["left"] > column:
-                pieces.append(" " * (pane["left"] - column))
+                pieces.append(gap(column, pane["left"]))
                 column = pane["left"]
             local_row = y - pane["top"]
             raw = pane["lines"][local_row] if local_row < len(pane["lines"]) else ""
@@ -255,7 +308,7 @@ def compose_canvas(panes, window_width, window_height):
                 pieces.append(" " * pane["width"])
                 column += pane["width"]
         if column < window_width:
-            pieces.append(" " * (window_width - column))
+            pieces.append(gap(column, window_width))
         rows.append(AnsiLine("".join(pieces)))
     return rows
 
@@ -412,9 +465,9 @@ CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 def render_terminal_frame(text, query="", style=DEFAULT_STYLE, extended=None, width=80):
     lines = text.split("\n")
-    # Clear rows before repainting so a prompt that moves leaves no residue.
-    body = "\r\n\x1b[2K".join(lines)
-    frame = "\x1b[?25l\x1b[H\x1b[2K" + body
+    # A width disagreement on one row must never scroll the entire popup.
+    body = "".join(f"\x1b[{row};1H\x1b[2K{line}" for row, line in enumerate(lines, 1))
+    frame = "\x1b[?25l\x1b[?7l" + body + "\x1b[?7h"
     suffix = "" if extended is None else f" [{extended}] Enter=confirm"
     prompt = f" flash: {query}{suffix} "
     needed = CellMap(prompt).width
@@ -661,7 +714,7 @@ def capture_pane_content(record, run_command=subprocess.run):
             text=True,
         )
         text = result.stdout
-    lines = text.splitlines()
+    lines = capture_rows(text)
     if len(lines) < record["height"]:
         lines.extend([""] * (record["height"] - len(lines)))
     return lines
@@ -742,6 +795,15 @@ def build_move_copy_mode_cursor_row_command(pane, match, current_position):
 
 
 def cursor_steps(text, column, cursor_x):
+    if isinstance(text, AnsiLine):
+        if text.tabs:
+            # Copy mode crosses each captured tab in one cursor step.
+            target = text.grid.cell_at(column)
+            def padding_before(x):
+                return sum(end - start - 1 for start, end in text.tabs if end <= x)
+            return (text.grid.steps(column, cursor_x)
+                    - padding_before(target) + padding_before(cursor_x))
+        text = text.visible_text
     if text.isascii():
         return column - cursor_x
     return CellMap(text).steps(column, cursor_x)
@@ -770,7 +832,7 @@ def move_copy_mode_cursor(pane, match, line, run_command=subprocess.run):
     current_position = get_copy_cursor_position(pane, run_command)
     run_tmux_command_if_needed(
         build_move_copy_mode_cursor_column_command(
-            pane, match, current_position, _visible_text(line)
+            pane, match, current_position, line
         ),
         run_command,
     )
@@ -845,6 +907,12 @@ def compose_metadata(panes, source_pane, window_width, window_height):
                 "top": pane["top"],
                 "width": pane["width"],
                 "height": pane["height"],
+                # The composite has already expanded tabs into spaces.
+                "tabs": {
+                    str(row): AnsiLine(raw).tabs
+                    for row, raw in enumerate(pane["lines"])
+                    if isinstance(raw, str) and "\t" in raw
+                },
             }
             for pane in panes
         ],
@@ -911,6 +979,8 @@ def run_multipane_popup(
             )
             for row in range(record["top"], record["top"] + record["height"])
         ]
+        for row, tabs in record.get("tabs", {}).items():
+            pane_lines[int(row)].tabs = tabs
         panes.append({**record, "lines": pane_lines})
     selected_match = run_input_controller(
         lines, labels, terminal, draw_initial=draw_initial, style=style, panes=panes

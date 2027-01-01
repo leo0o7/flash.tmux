@@ -3,6 +3,7 @@ import unittest
 from scripts.flash import (
     AnsiLine,
     CellMap,
+    normalize_visible_lines,
     render_overlay,
     single_pane_model,
     slice_visible,
@@ -63,7 +64,36 @@ class CompositeCanvasTests(unittest.TestCase):
         line = compose_canvas([pane(["a東"], width=2)], 2, 1)[0]
         self.assertEqual(line.visible_text, "a ")
 
-    def test_horizontal_layout_places_panes_and_leaves_border_gap_blank(self):
+    def test_tabs_use_pane_local_cells_before_padding(self):
+        left = pane([""], "%1", 0, 0, 82)
+        right = pane(["origin\turl", "\tremote", "\x1b[31m東京\x1b[0m\titem\tend"],
+                     "%2", 83, 0, 81)
+        rows = compose_canvas([left, right], 164, 3)
+        for row, expected in zip(rows, ["url", "remote", "item    end"]):
+            self.assertEqual(row.grid.width, 164)
+            self.assertNotIn("\t", row.raw)
+            self.assertEqual(slice_visible(row, 91, 164).rstrip(), expected)
+
+    def test_unicode_separators_do_not_create_rows(self):
+        rows = normalize_visible_lines("a\u2028b\u2029c\n\n")
+        self.assertEqual(visible_rows(rows), ["a\u2028b\u2029c", ""])
+
+    def test_nested_split_junctions(self):
+        right = [pane(["bb"], left=3), pane(["cc"], left=3, top=2)]
+        left = pane(["aa"], height=3)
+        self.assertEqual(visible_rows(compose_canvas([left, *right], 5, 3)),
+                         ["aa│bb", "  ├──", "  │cc"])
+        grid = [pane(["aa"]), pane(["dd"], top=2), *right]
+        self.assertEqual(visible_rows(compose_canvas(grid, 5, 3)),
+                         ["aa│bb", "──┼──", "dd│cc"])
+
+    def test_adjacent_junctions_on_staggered_splits(self):
+        panes = [pane(["aa"]), pane(["bbb"], left=3),
+                 pane(["ccc"], top=2), pane(["dd"], left=4, top=2)]
+        self.assertEqual(visible_rows(compose_canvas(panes, 6, 3)),
+                         ["aa│bbb", "──┴┬──", "ccc│dd"])
+
+    def test_horizontal_layout_places_panes_and_draws_divider(self):
         left = pane(["alpha ", "beta "], "%1", 0, 0, 5, 2)
         right = pane(["xyz ", "uvw "], "%2", 6, 0, 4, 2)
 
@@ -71,9 +101,9 @@ class CompositeCanvasTests(unittest.TestCase):
 
         self.assertEqual(
             visible_rows(canvas),
-            ["alpha xyz  ", "beta  uvw  "],
+            ["alpha│xyz  ", "beta │uvw  "],
         )
-        self.assertEqual(canvas[0].visible_text[5], " ")
+        self.assertEqual(canvas[0].visible_text[5], "│")
 
     def test_vertical_layout_places_panes_by_top_offset(self):
         top = pane(["alpha"], "%1", 0, 0, 5, 1)
@@ -83,7 +113,7 @@ class CompositeCanvasTests(unittest.TestCase):
 
         self.assertEqual(
             visible_rows(canvas),
-            ["alpha", "     ", "beta "],
+            ["alpha", "──── ", "beta "],
         )
 
     def test_asymmetric_layout_mixes_gaps_and_offsets(self):
@@ -95,7 +125,7 @@ class CompositeCanvasTests(unittest.TestCase):
 
         self.assertEqual(
             visible_rows(canvas),
-            ["aa  bb", "      ", "    cc"],
+            ["aa  bb", "    ──", "    cc"],
         )
 
     def test_ansi_content_stays_at_its_global_coordinate(self):
@@ -125,7 +155,7 @@ class CompositeCanvasTests(unittest.TestCase):
 
         self.assertEqual(
             [AnsiLine(line).visible_text for line in text.splitlines()],
-            ["alpha xyz  ", "beta  uvw  "],
+            ["alpha│xyz  ", "beta │uvw  "],
         )
 
     def test_short_pane_line_does_not_shift_following_pane(self):

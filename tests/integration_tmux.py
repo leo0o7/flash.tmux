@@ -104,6 +104,24 @@ class TmuxIntegrationTests(unittest.TestCase):
     def cursor(self):
         return self.tmux("display", "-p", CURSOR)
 
+    def test_single_pane_styled_wide_text_and_multiple_tabs(self):
+        self.start("\033[32m東京\033[0m\titem\tneedle")
+        for direction in ("start-of-line", "end-of-line"):
+            self.tmux("send-keys", "-X", direction)
+            self.open_flash()
+            self.finish(b"needlea")
+            self.assertEqual(self.cursor(), "%0 1 0 16")
+
+    def test_cross_pane_tab_stop(self):
+        self.start("source", "origin\tneedle")
+        self.open_flash()
+        self.finish(b"needlea")
+        self.assertEqual(self.cursor(), "%1 1 0 8")
+        self.tmux("send-keys", "-X", "start-of-line")
+        self.open_flash()
+        self.finish(b"needlea")
+        self.assertEqual(self.cursor(), "%1 1 0 8")
+
     def test_cross_pane_unicode_and_reverse(self):
         self.start("anchor\n東京", "other\n\033[32m東京 sushi\033[0m")
         self.open_flash()

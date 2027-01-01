@@ -158,9 +158,9 @@ class OverlayRenderingTests(unittest.TestCase):
         )
         self.assertIn("\x1b[2m", rendered)
 
-    def test_terminal_frame_redraws_from_origin_with_carriage_returns(self):
+    def test_terminal_frame_anchors_rows_and_restores_wrapping(self):
         frame = render_terminal_frame("alpha\nbeta")
-        self.assertIn("\x1b[H\x1b[2Kalpha\r\n\x1b[2Kbeta", frame)
+        self.assertIn("\x1b[?7l\x1b[1;1H\x1b[2Kalpha\x1b[2;1H\x1b[2Kbeta\x1b[?7h", frame)
         self.assertIn("\x1b[2;5H" + PROMPT + " flash:  ", frame)
         self.assertNotIn("\x1b[0J", frame)
 
